@@ -1,0 +1,171 @@
+"""Run the models on Modal GPUs. One container image per model (their torch/transformers
+pins conflict), one Volume for data, weights and results.
+
+One-time setup (from the project root, on your Mac):
+    pip install modal && modal setup
+    modal volume create image-or-instruction
+    modal volume put image-or-instruction data/raw /data/raw      # images only; masks stay local
+    modal run modal_app.py::download_weights                      # unibiomed + medsam3
+    modal run modal_app.py::download_weights --models medplib     # later, ~28 GB
+
+Each run (manifests and prompts in data/manifests, prompts/ travel with the code):
+    modal run modal_app.py --model unibiomed --limit 20
+    modal run modal_app.py --model medsam3 --limit 20
+    modal volume get image-or-instruction results/busi/unibiomed results/busi/   # one model per call
+
+Volume layout:  /data/{raw,processed}   /weights/<model>   /results/<dataset>/<model>
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import modal
+
+PROJECT = Path(__file__).resolve().parent
+CODE = "/root/project"
+VOL_PATH = "/vol"
+volume = modal.Volume.from_name("image-or-instruction", create_if_missing=True)
+app = modal.App("image-or-instruction")
+
+# Large or machine-specific folders stay out of the image; the Volume provides them.
+IGNORE = ["data/raw", "data/processed", "results", "weights", "third_party",
+          ".git", "**/__pycache__", "**/.pytest_cache", "*.pdf", "*.tex"]
+ANALYSIS_DEPS = ["numpy<2", "pandas", "pillow", "matplotlib"]
+
+base = modal.Image.debian_slim(python_version="3.10").apt_install("git", "libgl1", "libglib2.0-0")
+
+
+def with_code(image: modal.Image) -> modal.Image:
+    # copy=True: run() writes symlinks into the project folder, which a read-only mount would refuse.
+    return image.add_local_dir(PROJECT, CODE, ignore=IGNORE, copy=True)
+
+
+# UniBiomed: versions from its README / requirements.txt. Only what its HF model code imports
+# is installed; flash-attn and apex are optional there (it falls back to eager attention).
+unibiomed_image = with_code(
+    base.pip_install("torch==2.3.1", "torchvision==0.18.1", index_url="https://download.pytorch.org/whl/cu121")
+    .pip_install("transformers==4.44.2", "timm==1.0.9", "hydra-core==1.3.2", "peft==0.12.0",
+                 "accelerate==0.33.0", "einops", "sentencepiece", *ANALYSIS_DEPS)
+)
+
+# Medical SAM3: repo installs the bundled sam3 package; upstream SAM3 targets torch 2.7 + CUDA 12.6.
+medsam3_image = with_code(
+    base.pip_install("torch==2.7.0", "torchvision==0.22.0", index_url="https://download.pytorch.org/whl/cu126")
+    .run_commands(
+        "git clone --depth 1 https://github.com/AIM-Research-Lab/Medical-SAM3 /opt/Medical-SAM3",
+        "pip install -r /opt/Medical-SAM3/requirements.txt",
+        "pip install -e '/opt/Medical-SAM3[train]'",
+    )
+    # Imported by sam3/ but only listed in the repo's "notebooks" extra (or nowhere).
+    .pip_install("einops", "pycocotools", "scikit-learn", "psutil", *ANALYSIS_DEPS)
+)
+
+# MedPLIB: requirements.txt pins torch 2.1.2+cu118 and transformers 4.31.0. It also lists vllm 0.3.3
+# (needs transformers>=4.38, so pip cannot resolve it), outlines and mpi4py (needs system MPI to
+# compile; deepspeed only uses it for multi-node); the code imports none of them. bitsandbytes
+# (4/8-bit loading only; we run bf16) crashes at import without the system CUDA libs, and peft
+# imports it whenever it is installed, so it is left out too.
+# torch goes first because deepspeed's setup imports it.
+CU118 = "https://download.pytorch.org/whl/cu118"
+medplib_image = with_code(
+    base.run_commands(
+        "git clone --depth 1 https://github.com/shawnhuang497/medplib /opt/medplib",
+        f"pip install torch==2.1.2+cu118 torchvision==0.16.2+cu118 --index-url {CU118}",
+        "grep -vE '^(vllm|outlines|mpi4py|bitsandbytes)==' /opt/medplib/requirements.txt > /tmp/medplib-req.txt",
+        f"pip install -r /tmp/medplib-req.txt --extra-index-url {CU118}",
+    )
+    .pip_install("pandas")
+)
+
+SAM_MED2D_SHA256 = "921d8c130cc4bcc4b7220c064e60f207f15ad59f17ab36de340e41c67a490d18"
+download_image = base.pip_install("huggingface_hub[hf_transfer]").env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
+
+
+@app.function(image=download_image, volumes={VOL_PATH: volume}, timeout=3 * 3600)
+def download_weights(models: str = "unibiomed,medsam3"):
+    """All checkpoints are public on Hugging Face; no token needed."""
+    import hashlib
+
+    from huggingface_hub import hf_hub_download, snapshot_download
+
+    w = f"{VOL_PATH}/weights"
+    wanted = models.split(",")
+    if "unibiomed" in wanted:
+        snapshot_download("Luffy503/UniBiomed", local_dir=f"{w}/unibiomed", ignore_patterns=["__pycache__/*"])
+    if "medsam3" in wanted:
+        hf_hub_download("ChongCong/Medical-SAM3", "checkpoint_2D.pt", local_dir=f"{w}/medsam3")  # ~10 GB
+    if "medplib" in wanted:
+        # The repo ships a .bin index only, so fetch the .bin shards rather than the .safetensors copies.
+        snapshot_download("Huangxs/MedPLIB-7b-2e", local_dir=f"{w}/medplib", ignore_patterns=["*.safetensors"])
+        snapshot_download("openai/clip-vit-large-patch14-336", local_dir=f"{w}/clip-vit-large-patch14-336",
+                          ignore_patterns=["*.msgpack", "*.h5", "*.safetensors"])
+        # Third-party HF mirror of SAM-Med2D (official copy is on Google Drive only). Checked byte-for-byte
+        # against the official file linked from github.com/OpenGVLab/SAM-Med2D on 2026-11-01.
+        ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", local_dir=f"{w}/sam-med2d")
+        h = hashlib.sha256()
+        with open(ckpt, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 24), b""):
+                h.update(chunk)
+        if h.hexdigest() != SAM_MED2D_SHA256:
+            raise RuntimeError(f"sam-med2d_b.pth sha256 {h.hexdigest()} != official {SAM_MED2D_SHA256}")
+    volume.commit()
+    print("weights on volume:", sorted(p.name for p in Path(w).iterdir()))
+
+
+def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]):
+    import os
+    import subprocess
+
+    # Point the project's data/ and results/ folders at the Volume, so the relative paths
+    # written on the Mac (data/raw/..., data/processed/...) resolve unchanged.
+    for sub in ("data/raw", "data/processed", "results"):
+        target = Path(VOL_PATH) / sub  # the Volume mirrors the project layout
+        target.mkdir(parents=True, exist_ok=True)
+        if not (Path(CODE) / sub).exists():
+            os.symlink(target, Path(CODE) / sub)
+
+    cmd = ["python", "run_inference.py", "--model", model,
+           "--manifest", f"data/manifests/{dataset}.csv", "--prompts", f"prompts/{dataset}.jsonl",
+           "--out", f"results/{dataset}", *extra]
+    if limit:
+        cmd += ["--limit", str(limit)]
+    if conditions:
+        cmd += ["--conditions", conditions]
+    print(" ".join(cmd))
+    try:
+        subprocess.run(cmd, cwd=CODE, check=True)
+    finally:
+        volume.commit()  # keep partial results; run_inference.py resumes from them
+
+
+GPU = "L4"  # 24 GB: UniBiomed (~4 GB) and Medical SAM3
+# MedPLIB has 2 experts per layer (~12B parameters, 24 GB in bf16), which fills an L4 on its own.
+MEDPLIB_GPU = "L40S"  # 48 GB
+RUN = dict(volumes={VOL_PATH: volume}, gpu=GPU, timeout=6 * 3600)
+W = f"{VOL_PATH}/weights"
+
+
+@app.function(image=unibiomed_image, **RUN)
+def run_unibiomed(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    _run("unibiomed", dataset, limit, conditions, ["--model-path", f"{W}/unibiomed"])
+
+
+@app.function(image=medsam3_image, **RUN)
+def run_medsam3(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    _run("medsam3", dataset, limit, conditions or "correct,para1,para2,wrong,open,box_correct,box_partial,box_decoy",
+         ["--repo-root", "/opt/Medical-SAM3", "--checkpoint", f"{W}/medsam3/checkpoint_2D.pt"])
+
+
+@app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
+def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    _run("medplib", dataset, limit, conditions,
+         ["--repo-root", "/opt/medplib", "--model-path", f"{W}/medplib",
+          "--vision-tower", f"{W}/clip-vit-large-patch14-336",
+          "--sam-med2d-ckpt", f"{W}/sam-med2d/sam-med2d_b.pth"])
+
+
+@app.local_entrypoint()
+def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib}[model]
+    fn.remote(dataset, limit, conditions)
