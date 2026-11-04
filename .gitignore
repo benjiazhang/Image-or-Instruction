@@ -20,6 +20,7 @@ data/*
 weights/
 third_party/
 results/
+prompts/*.jsonl
 __pycache__/
 .pytest_cache/
 *.pyc

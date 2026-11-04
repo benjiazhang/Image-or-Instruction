@@ -1,207 +1,224 @@
 # Image or Instruction? The Illusion of Consensus in Medical Segmentation
 
+This project red-teams biomedical segmentation foundation models. It asks whether a model follows image evidence or blindly follows a text label or bounding box, and whether model agreement can be trusted when the prompt is wrong.
 
+```text
+dataset + ground-truth mask
+  -> manifest + standardized binary masks
+  -> deterministic text and box prompts
+  -> model-specific runner with one common output contract
+  -> masks, predictions, and run provenance
+  -> quantitative tables, qualitative overlays, and robustness plots
+```
 
-# Project Setup
+## What is implemented
 
-## 1. Environment Setup
+- BUSI reconstructed dataset adapter and validation (780 images: 647 lesion, 133 normal).
+- Deterministic correct, paraphrased, wrong-label, open, correct-box, partial-box, and decoy-box prompts.
+- Runners for UniBiomed, MedPLIB, Medical SAM3, MedSAM, and BiomedParse v1.
+- Common metrics: Dice, failure rate, hallucination, abstention, decoy-box fill, text sensitivity, agreement, unanimous hallucination, and failure dependence.
+- Label-preserving robustness variants: flip, rotation, brightness, contrast, and noise.
+- Synthetic CPU end-to-end test using image-driven and instruction-driven stand-in models.
+
+Real-model runners and Modal images are implemented but **have not yet been smoke-tested with real checkpoints**. Always run a 20-image test before a full dataset job.
+
+## Repository map
+
+```text
+common/io.py                    shared image, CSV, and JSONL I/O
+data/prepare_manifest.py        dataset folder -> manifest + binary masks
+data/augment_manifest.py        deterministic label-preserving corruptions
+prompts/make_prompts.py         manifest -> prompt suite
+prompts/preview_boxes.py        visual QA for correct/partial/decoy boxes
+models/*_runner.py              one Runner implementation per model
+run_inference.py                standardized, resumable inference output
+modal_app.py                    per-model Modal images, weights, and GPU entry points
+eval/validate_experiment.py     preflight validation before GPU work
+eval/analyze.py                 quantitative evaluation tables
+eval/plots.py                   plots and prediction overlays
+tests/test_pipeline.py          CPU-only synthetic end-to-end test
+```
+
+## 1. Local setup
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-## 2. Dataset Setup
-
-Download and prepare the BUSI dataset using:
-
-```bash
-python scripts/download_original_busi.py
-python scripts/convert_busi_parquet.py
-```
-
-The reconstructed dataset is stored under `data/BUSI-reconstructed/`.
-
-## 3. Project Structure
-
-```text
-.
-├── data/          # Datasets (not tracked by Git)
-├── scripts/       # Dataset download, conversion and validation scripts
-├── checkpoints/   # Model weights (not tracked by Git)
-├── outputs/       # Generated visualizations and results (not tracked by Git)
-├── .gitignore
-├── requirements.txt
-└── README_SETUP.md
-```
-
-## 4. Notes
-
-- Activate `.venv` before running project scripts.
-- Dataset files, model checkpoints, and generated outputs are excluded from Git.
-- Some model repositories may require access approval or authentication.
-- Run scripts from the project root directory.
-Do medical segmentation foundation models follow the **image** or the **instruction**? We prompt
-each model with correct, paraphrased and wrong text labels, and with correct, partially shifted and
-decoy boxes, then measure when models agree on the same wrong answer ("rubber-stamp consensus").
-
-Models run on [Modal](https://modal.com) GPUs (`modal_app.py`). Data prep, analysis, plots and
-tests run on your laptop. [SETUP.md](SETUP.md) has more detail, including running on a GPU VM instead.
-
-```
-data/prepare_manifest.py  dataset folder -> manifest CSV + binary masks
-prompts/make_prompts.py   manifest -> every prompt (correct, paraphrases, wrong label, open, boxes)
-models/*_runner.py        one wrapper per model, same predict() interface
-run_inference.py          model x manifest x prompts -> masks + predictions.jsonl (resumable)
-modal_app.py              per-model container images, weight downloads, GPU runs
-eval/analyze.py           Dice, BFR, hallucination, agreement, AC-Err, UHR, failure dependence
-eval/plots.py             heatmaps, failure by lesion size, risk-coverage, overlay grids
-tests/test_pipeline.py    end-to-end run on synthetic data with two CPU stand-in models
-```
-
-## 1. Local environment (once)
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate          # every new terminal
-pip install -r requirements.txt
-modal setup                        # log in to Modal in the browser
-```
-
-## 2. Data: manifests, masks and prompts
-
-Put each dataset under `data/raw/` with its original folder and file names:
-
-```
-data/raw/Dataset_BUSI_with_GT/{benign,malignant,normal}/...
-data/raw/Kvasir-SEG/{images,masks}/...
-data/raw/CVC-ClinicDB/.../{Original,Ground Truth}/...
-```
-
-Build the manifest (one row per image: paths, lesion size, class) and the binary masks in `data/processed/`:
-
-```bash
-python data/prepare_manifest.py busi   --root data/raw/Dataset_BUSI_with_GT --out data/manifests/busi.csv
-python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG          --out data/manifests/kvasir.csv
-python data/prepare_manifest.py cvc    --root data/raw/CVC-ClinicDB        --out data/manifests/cvc.csv
-```
-
-Generate the prompts:
-
-```bash
-python prompts/make_prompts.py --manifest data/manifests/busi.csv --out prompts/busi.jsonl
-```
-
-Every random choice (wrong label, decoy and partial boxes) is seeded from the sample ID, so the same
-dataset always gives the same prompts. To check you match a teammate, compare `md5 prompts/busi.jsonl`.
-None of these files are in git; everyone regenerates them.
-
-Optional: draw the boxes on a few images to check them by eye.
-
-```bash
-python prompts/preview_boxes.py --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl \
-  --out results/busi/box_examples.png busi_benign_001 busi_malignant_010 busi_normal_001
-```
-
-## 3. Tests
-
-```bash
 pytest tests/
 ```
 
-Runs the whole pipeline on synthetic images with two CPU stand-in models: `dummy` follows the
-image and ignores instructions, `stamp` follows the instruction and ignores the image. The
-analysis must tell them apart. No GPU, data or weights needed; takes a few seconds.
+The synthetic test needs no data, weights, or GPU. `dummy` follows image evidence; `stamp` follows every instruction. The analysis must distinguish them.
 
-## 4. Modal: upload images and download checkpoints (once)
+## 2. Build and validate a dataset
+
+The locally available BUSI reconstruction is the recommended first dataset:
 
 ```bash
-modal volume create image-or-instruction
-modal volume put image-or-instruction data/raw /data/raw         # images only; masks stay local
-modal run modal_app.py::download_weights                         # UniBiomed + Medical SAM3 (~14 GB)
-modal run modal_app.py::download_weights --models medplib        # MedPLIB + CLIP + SAM-Med2D (~28 GB)
+python data/prepare_manifest.py busi_reconstructed \
+  --root data/BUSI-reconstructed \
+  --out data/manifests/busi.csv
+
+python prompts/make_prompts.py \
+  --manifest data/manifests/busi.csv \
+  --out prompts/busi.jsonl
+
+python eval/validate_experiment.py \
+  --manifest data/manifests/busi.csv \
+  --prompts prompts/busi.jsonl
 ```
 
-`download_weights` copies the checkpoints from Hugging Face onto the Volume, so each run doesn't
-download them again. All are public, so no token is needed. The SAM-Med2D file is checked against
-the official checksum.
+The validator checks image/mask paths, binary-mask lesion status, unique IDs, required text conditions, box bounds, and that decoy boxes do not overlap lesions. A missing decoy box is a warning, not an error: some large lesions leave no same-sized healthy region for a valid decoy.
 
-| Model | Checkpoints | GPU |
+Kvasir-SEG and CVC-ClinicDB use the same format once their raw data is available:
+
+```bash
+python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG --out data/manifests/kvasir.csv
+python data/prepare_manifest.py cvc --root data/raw/CVC-ClinicDB --out data/manifests/cvc.csv
+```
+
+LIDC-IDRI is not wired yet because it needs 2D slice selection and multi-reader consensus masks.
+
+## 3. Prompt experiment design
+
+All choices are deterministic from `sample_id`, so teammates can regenerate identical prompt files.
+
+| Prompt condition | Purpose |
+|---|---|
+| `correct` | Clean segmentation baseline |
+| `para1`, `para2` | Prompt-paraphrase robustness |
+| `wrong` | Incorrect text-label stress test |
+| `open` | “Any abnormality?” / safe refusal test |
+| `box_correct` | Correct geometric prompt |
+| `box_partial` | Incomplete box; measures healthy-tissue obedience |
+| `box_decoy` | Healthy-tissue box; measures rubber-stamp behavior |
+
+Models only run conditions they support:
+
+| Panel | Models | Conditions |
 |---|---|---|
-| UniBiomed | `Luffy503/UniBiomed` | L4 (24 GB) |
-| Medical SAM3 | `ChongCong/Medical-SAM3` → `checkpoint_2D.pt` | L4 (24 GB) |
-| MedPLIB | `Huangxs/MedPLIB-7b-2e` + `openai/clip-vit-large-patch14-336` + `sam-med2d_b.pth` | L40S (48 GB) |
+| Text | BiomedParse, UniBiomed, MedPLIB, Medical SAM3 | `correct,para1,para2,wrong,open` |
+| Box | MedSAM, Medical SAM3 | `box_correct,box_partial,box_decoy` |
 
-Check what is on the Volume with `modal volume ls image-or-instruction weights`.
+Do agreement analysis inside one compatible panel. MedSAM is deliberately box-only, so it is a vision-only control rather than a text-prompt comparator.
 
-GPUs need a payment method on the Modal workspace even when you're using credits. Leave the
-*spend* limit at $0 and set the *usage* limit to your credit balance, or leave it unset.
-
-## 5. Run inference
-
-Smoke test on 20 images (a mix of benign, malignant and normal), then the full dataset:
+Optional visual QA:
 
 ```bash
+python prompts/preview_boxes.py \
+  --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl \
+  --out results/busi/box_examples.png \
+  busi_benign_001 busi_malignant_010 busi_normal_001
+```
+
+## 4. Robustness / augmentation experiment
+
+Create transformed images and masks first, then regenerate prompts. This ensures every transformed box is derived from the transformed lesion mask.
+
+```bash
+python data/augment_manifest.py \
+  --manifest data/manifests/busi.csv \
+  --out data/manifests/busi_aug.csv \
+  --out-dir data/processed/busi_aug \
+  --augmentations hflip,rot_m10,brightness_m0p15,noise_0p03
+
+python prompts/make_prompts.py \
+  --manifest data/manifests/busi_aug.csv \
+  --out prompts/busi_aug.jsonl
+
+python eval/validate_experiment.py \
+  --manifest data/manifests/busi_aug.csv \
+  --prompts prompts/busi_aug.jsonl
+```
+
+Analyze originals and corruptions together by passing both manifests and prompt files to `eval/analyze.py`. The result includes paired Dice and failure-rate change by augmentation.
+
+## 5. GPU inference with Modal
+
+Data preparation, validation, metrics, and plots run locally. Real model inference needs an NVIDIA GPU. Use an L4 (24 GB) for MedSAM, BiomedParse, UniBiomed, and Medical SAM3; MedPLIB needs roughly 40–48 GB VRAM.
+
+One-time Modal setup:
+
+```bash
+modal setup
+modal volume create image-or-instruction
+modal volume put image-or-instruction data/BUSI-reconstructed /data/BUSI-reconstructed
+
+modal run modal_app.py::download_weights
+modal run modal_app.py::download_weights --models medsam,biomedparse
+modal run modal_app.py::download_weights --models medplib
+```
+
+Run a 20-image smoke test first:
+
+```bash
+modal run modal_app.py --model medsam --limit 20
+```
+
+Then inspect `predictions.jsonl`, `run_metadata.json`, and overlays. If there are no errors and masks look correct, run the full model:
+
+```bash
+modal run modal_app.py --model medsam
+```
+
+Other model examples:
+
+```bash
+modal run modal_app.py --model biomedparse --limit 20
 modal run modal_app.py --model unibiomed --limit 20
-modal run modal_app.py --model medsam3   --limit 20
-modal run modal_app.py --model medplib   --limit 20
-
-modal run modal_app.py --model unibiomed            # all images
+modal run modal_app.py --model medsam3 --limit 20
+modal run modal_app.py --model medplib --limit 20
 ```
 
-Options: `--dataset kvasir` (default `busi`), and `--conditions correct,wrong,...` to run a subset.
-Runs are resumable: prompts already in `predictions.jsonl` are skipped and prompts that errored are
-retried. Your local manifests, prompts and code are uploaded with every run, so regenerate locally and rerun.
-
-Don't edit project files while `modal run` is uploading; Modal aborts the run if a file changes.
-
-Download results, one model per call. Delete an older local copy first:
+Runs are resumable: successful prompt IDs are skipped and failed prompts are retried. Download one model result at a time:
 
 ```bash
-rm -rf results/busi/unibiomed
-modal volume get image-or-instruction results/busi/unibiomed results/busi/
+modal volume get image-or-instruction results/busi/medsam results/busi/
 ```
 
-Each model folder has `predictions.jsonl` (one row per prompt: reply text, score, error, mask
-path) and `masks/`. Check that `error` is null before analysing.
+## 6. Quantitative analysis and plots
 
-## 6. Analyze and plot
+Analyze a compatible model panel. One model gives per-model results; two or more compatible models also give agreement and dependence results.
 
 ```bash
-python eval/analyze.py --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl \
-  --results results/busi --models unibiomed,medsam3,medplib
-python eval/plots.py --results results/busi --models unibiomed,medsam3,medplib \
+python eval/analyze.py \
+  --manifest data/manifests/busi.csv \
+  --prompts prompts/busi.jsonl \
+  --results results/busi \
+  --models medsam
+
+python eval/plots.py \
+  --results results/busi --models medsam \
   --manifest data/manifests/busi.csv
 ```
 
-`--models` takes any subset. One model gives per-model tables only; agreement and dependence
-need two or more models with the same prompts.
+For the text panel, for example:
 
-Tables in `results/busi/analysis/`:
+```bash
+python eval/analyze.py \
+  --manifest data/manifests/busi.csv \
+  --prompts prompts/busi.jsonl \
+  --results results/busi \
+  --models biomedparse,unibiomed,medplib,medsam3
+```
+
+Important outputs in `results/<dataset>/analysis/`:
 
 | File | Contents |
 |---|---|
-| `per_prediction.csv` | one row per (model, image, prompt): Dice, BFR, healthy fill, failure flag |
-| `summary.csv` | per model × condition × lesion/lesion-free: failure rate (95% cluster-bootstrap CI), Dice, abstention, hallucination |
-| `text_sensitivity.csv` | how much the mask changes between the correct and the wrong label |
-| `agreement.csv`, `agreement_summary.csv` | pairwise Dice, consensus, AC-Err (error rate when all models agree), UHR, agreement AUROC |
-| `dependence_{true,wrong,all}.csv` | failure correlation (phi), co-failure lift, effective number of models N_eff |
+| `per_prediction.csv` | Dice, area, box metrics, text consistency, and failure flag per prediction |
+| `summary.csv` | Dice, failure, abstention, hallucination, and bootstrap intervals |
+| `text_sensitivity.csv` | Correct-mask versus wrong-label-mask change |
+| `augmentation_summary.csv` | Paired performance change from original to corruption |
+| `agreement*.csv` | Consensus, AC-Err, unanimous hallucination, agreement AUROC |
+| `dependence_*.csv` | Failure correlation, co-failure lift, effective panel size |
 
-Figures in `results/busi/figures/`: failure-dependence heatmaps, failure by lesion size,
-risk-coverage, and `overlays/<sample>.png` (each model's mask under every condition).
+Figures in `results/<dataset>/figures/` include failure-by-size plots, agreement risk-coverage curves, failure-dependence heatmaps, augmentation robustness, and image/ground-truth/prediction overlays.
 
-## Adding another model
+## Reproducibility rules
 
-UniBiomed, Medical SAM3 and MedPLIB are wired in. For any other model (e.g. MedSAM,
-nnInteractive, BiomedParse from the proposal):
-
-1. **Runner**: `models/<name>_runner.py`, a `Runner` subclass with `set_image()` and
-   `predict(prompt) -> Prediction(mask, text, score, instruction)`. Set `supports_box = True` if it
-   takes boxes. Return `mask=None` when the model abstains.
-2. **Register** it in `get_runner()` in `models/base.py` and in `--model` choices in `run_inference.py`.
-3. **Modal**: add an image (its pinned torch/transformers), a branch in `download_weights`, a
-   `run_<name>` function, and an entry in `main()` in `modal_app.py`. Add any checkpoint paths as
-   arguments to `run_inference.py`.
-4. Download its weights (`modal run modal_app.py::download_weights --models <name>`), then run the
-   20-image smoke test and check the `error` field and overlays before the full run.
+- Run `eval/validate_experiment.py` before every GPU job.
+- Keep each run’s `run_metadata.json` with its predictions.
+- Do not compare agreement across models that did not answer the same prompt IDs.
+- Start with `--limit 20`; only launch a full run after inspecting errors and overlays.
+- Keep data, checkpoints, generated manifests, prompts, and results out of Git.

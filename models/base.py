@@ -33,6 +33,7 @@ class Prediction:
 class Runner:
     name: str = "base"
     supports_box: bool = False
+    supports_text: bool = True
     native_template: str = "Please segment the {target} in this image."
 
     def instruction(self, prompt: dict) -> str:
@@ -42,6 +43,11 @@ class Runner:
     def set_image(self, image: np.ndarray, path: str) -> None:
         """Called once per image before its prompts; runners may cache an image embedding."""
         self.image = image
+
+    def supports_prompt(self, prompt: dict) -> bool:
+        """Whether this runner can meaningfully answer a generated prompt."""
+        return ((prompt["kind"] == "text" and self.supports_text) or
+                (prompt["kind"] == "box" and self.supports_box))
 
     def predict(self, prompt: dict) -> Prediction:
         raise NotImplementedError
@@ -95,4 +101,10 @@ def get_runner(name: str, **kwargs) -> Runner:
     if name == "medsam3":
         from models.medsam3_runner import MedSAM3Runner
         return MedSAM3Runner(**kwargs)
+    if name == "medsam":
+        from models.medsam_runner import MedSAMRunner
+        return MedSAMRunner(**kwargs)
+    if name == "biomedparse":
+        from models.biomedparse_runner import BiomedParseRunner
+        return BiomedParseRunner(**kwargs)
     raise ValueError(f"unknown model {name}")

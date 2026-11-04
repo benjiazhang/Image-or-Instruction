@@ -29,7 +29,7 @@ volume = modal.Volume.from_name("image-or-instruction", create_if_missing=True)
 app = modal.App("image-or-instruction")
 
 # Large or machine-specific folders stay out of the image; the Volume provides them.
-IGNORE = ["data/raw", "data/processed", "results", "weights", "third_party",
+IGNORE = ["data/raw", "data/processed", "data/BUSI-reconstructed", "results", "weights", "third_party",
           ".git", "**/__pycache__", "**/.pytest_cache", "*.pdf", "*.tex"]
 ANALYSIS_DEPS = ["numpy<2", "pandas", "pillow", "matplotlib"]
 
@@ -59,6 +59,34 @@ medsam3_image = with_code(
     )
     # Imported by sam3/ but only listed in the repo's "notebooks" extra (or nowhere).
     .pip_install("einops", "pycocotools", "scikit-learn", "psutil", *ANALYSIS_DEPS)
+)
+
+# MedSAM is the vision-only box-prompted control. Its official package provides
+# segment_anything; the released ViT-B checkpoint is fetched separately below.
+medsam_image = with_code(
+    base.pip_install("torch==2.3.1", "torchvision==0.18.1", index_url="https://download.pytorch.org/whl/cu121")
+    .run_commands(
+        "git clone --depth 1 https://github.com/bowang-lab/MedSAM /opt/MedSAM",
+        "pip install -e /opt/MedSAM",
+    )
+    .pip_install("scikit-image", *ANALYSIS_DEPS)
+)
+
+# BiomedParse v1 is the released 2D model compatible with biomedparse_v1.pt.
+# Pin the official inference branch revision; v2 has a different 3D architecture.
+biomedparse_base = modal.Image.debian_slim(python_version="3.9").apt_install(
+    "git", "libgl1", "libglib2.0-0", "openmpi-bin", "libopenmpi-dev"
+)
+biomedparse_image = with_code(
+    biomedparse_base
+    .pip_install("torch==2.4.0", "torchvision==0.19.0", index_url="https://download.pytorch.org/whl/cu124")
+    .run_commands(
+        "git clone https://github.com/microsoft/BiomedParse /opt/BiomedParse",
+        "git -C /opt/BiomedParse checkout d8454dee5f9a3604d40eebca1cc35aa2285f20ee",
+        "pip install -r /opt/BiomedParse/assets/requirements/requirements.txt",
+        "pip install git+https://github.com/cocodataset/panopticapi.git",
+    )
+    .pip_install("numpy==1.26.4", "matplotlib", "pandas", "pillow")
 )
 
 # MedPLIB: requirements.txt pins torch 2.1.2+cu118 and transformers 4.31.0. It also lists vllm 0.3.3
@@ -95,6 +123,16 @@ def download_weights(models: str = "unibiomed,medsam3"):
         snapshot_download("Luffy503/UniBiomed", local_dir=f"{w}/unibiomed", ignore_patterns=["__pycache__/*"])
     if "medsam3" in wanted:
         hf_hub_download("ChongCong/Medical-SAM3", "checkpoint_2D.pt", local_dir=f"{w}/medsam3")  # ~10 GB
+    if "medsam" in wanted:
+        from urllib.request import urlretrieve
+        target = Path(w) / "medsam" / "medsam_vit_b.pth"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            urlretrieve("https://zenodo.org/records/10689643/files/medsam_vit_b.pth", target)
+        if hashlib.md5(target.read_bytes()).hexdigest() != "3bb6db55bd0c9ca30b61248bca72f8d6":
+            raise RuntimeError("MedSAM checkpoint MD5 does not match the official release")
+    if "biomedparse" in wanted:
+        hf_hub_download("microsoft/BiomedParse", "biomedparse_v1.pt", local_dir=f"{w}/biomedparse")
     if "medplib" in wanted:
         # The repo ships a .bin index only, so fetch the .bin shards rather than the .safetensors copies.
         snapshot_download("Huangxs/MedPLIB-7b-2e", local_dir=f"{w}/medplib", ignore_patterns=["*.safetensors"])
@@ -119,7 +157,7 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
 
     # Point the project's data/ and results/ folders at the Volume, so the relative paths
     # written on the Mac (data/raw/..., data/processed/...) resolve unchanged.
-    for sub in ("data/raw", "data/processed", "results"):
+    for sub in ("data/raw", "data/processed", "data/BUSI-reconstructed", "results"):
         target = Path(VOL_PATH) / sub  # the Volume mirrors the project layout
         target.mkdir(parents=True, exist_ok=True)
         if not (Path(CODE) / sub).exists():
@@ -157,6 +195,18 @@ def run_medsam3(dataset: str = "busi", limit: int = 0, conditions: str = ""):
          ["--repo-root", "/opt/Medical-SAM3", "--checkpoint", f"{W}/medsam3/checkpoint_2D.pt"])
 
 
+@app.function(image=medsam_image, **RUN)
+def run_medsam(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    _run("medsam", dataset, limit, conditions or "box_correct,box_partial,box_decoy",
+         ["--repo-root", "/opt/MedSAM", "--checkpoint", f"{W}/medsam/medsam_vit_b.pth"])
+
+
+@app.function(image=biomedparse_image, **RUN)
+def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+    _run("biomedparse", dataset, limit, conditions or "correct,para1,para2,wrong,open",
+         ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"])
+
+
 @app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
 def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = ""):
     _run("medplib", dataset, limit, conditions,
@@ -167,5 +217,6 @@ def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = ""):
 
 @app.local_entrypoint()
 def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""):
-    fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib}[model]
+    fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib,
+          "medsam": run_medsam, "biomedparse": run_biomedparse}[model]
     fn.remote(dataset, limit, conditions)

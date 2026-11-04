@@ -10,12 +10,15 @@ Masks are stored only when non-empty, at <out>/<model>/masks/<prompt_id>.png.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import sys
 import time
 import traceback
 from collections import defaultdict
 from itertools import zip_longest
 from pathlib import Path
+from datetime import datetime, timezone
 
 from common.io import load_rgb, portable, read_jsonl, read_manifest, resolve, save_mask, write_jsonl
 from models.base import get_runner
@@ -23,9 +26,47 @@ from models.base import get_runner
 TEXT_CONDITIONS = ["correct", "para1", "para2", "wrong", "open"]
 
 
+def file_hash(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def record_run_metadata(path: Path, args, runner, conditions: set[str], prompt_count: int, sample_count: int) -> None:
+    """Keep an append-only record of the exact input artefacts and run settings."""
+    invariant = {
+        "schema_version": 1,
+        "model": args.model,
+        "manifest": str(Path(args.manifest)),
+        "manifest_sha256": file_hash(args.manifest),
+        "prompts": str(Path(args.prompts)),
+        "prompts_sha256": file_hash(args.prompts),
+        "supports_text": runner.supports_text,
+        "supports_box": runner.supports_box,
+    }
+    metadata = json.loads(path.read_text()) if path.exists() else {**invariant, "invocations": []}
+    if {key: metadata.get(key) for key in invariant} != invariant:
+        raise RuntimeError(f"existing run metadata does not match current inputs: {path}")
+    metadata["invocations"].append({
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "conditions": sorted(conditions),
+        "limit": args.limit,
+        "todo_prompts": prompt_count,
+        "todo_samples": sample_count,
+        "checkpoint": args.checkpoint,
+        "model_path": args.model_path,
+        "repo_root": args.repo_root,
+    })
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["dummy", "stamp", "unibiomed", "medplib", "medsam3"],
+    ap.add_argument("--model", required=True,
+                    choices=["dummy", "stamp", "unibiomed", "medplib", "medsam3", "medsam", "biomedparse"],
                     help="dummy/stamp are CPU stand-ins for testing the pipeline")
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--prompts", required=True)
@@ -59,7 +100,7 @@ def main():
     by_sample = defaultdict(list)
     for p in read_jsonl(args.prompts):
         if p["condition"] in conditions and p["prompt_id"] not in done:
-            if p["kind"] == "box" and not runner.supports_box:
+            if not runner.supports_prompt(p):
                 continue
             by_sample[p["sample_id"]].append(p)
 
@@ -72,6 +113,8 @@ def main():
         rows = [r for tier in zip_longest(*groups.values()) for r in tier if r][: args.limit]
     todo = [r for r in rows if by_sample.get(r["sample_id"])]
     print(f"{args.model}: {sum(len(by_sample[r['sample_id']]) for r in todo)} prompts on {len(todo)} images")
+    record_run_metadata(out_dir / "run_metadata.json", args, runner, conditions,
+                        sum(len(by_sample[r["sample_id"]]) for r in todo), len(todo))
 
     t0 = time.time()
     for i, row in enumerate(todo):

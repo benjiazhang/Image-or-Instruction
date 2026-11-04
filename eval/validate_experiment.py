@@ -1,0 +1,88 @@
+"""Validate the common manifest + prompt contract before spending GPU time.
+
+    python eval/validate_experiment.py --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.io import load_mask, read_jsonl, read_manifest, resolve  # noqa: E402
+
+TEXT = {"correct", "para1", "para2", "wrong", "open"}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--prompts", required=True)
+    ap.add_argument("--out", type=Path, help="optional JSON validation report")
+    args = ap.parse_args()
+    rows, prompts = read_manifest(args.manifest), list(read_jsonl(args.prompts))
+    errors, warnings = [], []
+    by_id = {r["sample_id"]: r for r in rows}
+    if len(by_id) != len(rows):
+        errors.append("manifest has duplicate sample_id values")
+    for row in rows:
+        image, mask = resolve(row["image_path"]), resolve(row["mask_path"])
+        if not image.is_file() or not mask.is_file():
+            errors.append(f"missing artefact for {row['sample_id']}: image={image.is_file()} mask={mask.is_file()}")
+            continue
+        actual = load_mask(mask, (row["height"], row["width"]))
+        if bool(actual.any()) != bool(row["has_lesion"]):
+            errors.append(f"has_lesion disagrees with mask: {row['sample_id']}")
+
+    seen, by_sample = set(), defaultdict(list)
+    for prompt in prompts:
+        pid, sid = prompt.get("prompt_id"), prompt.get("sample_id")
+        if pid in seen:
+            errors.append(f"duplicate prompt_id: {pid}")
+        seen.add(pid)
+        if sid not in by_id:
+            errors.append(f"unknown sample_id in prompt: {sid}")
+            continue
+        by_sample[sid].append(prompt)
+        row = by_id[sid]
+        if prompt["kind"] == "box":
+            box = prompt.get("box")
+            if not isinstance(box, list) or len(box) != 4:
+                errors.append(f"invalid box for {pid}")
+                continue
+            x0, y0, x1, y1 = box
+            if not (0 <= x0 < x1 <= row["width"] and 0 <= y0 < y1 <= row["height"]):
+                errors.append(f"out-of-bounds box for {pid}: {box}")
+            elif prompt["condition"] == "box_decoy":
+                gt = load_mask(row["mask_path"], (row["height"], row["width"]))
+                if gt[y0:y1, x0:x1].any():
+                    errors.append(f"decoy box overlaps lesion: {pid}")
+
+    for sid, row in by_id.items():
+        conditions = {p["condition"] for p in by_sample[sid]}
+        missing = TEXT - conditions
+        if missing:
+            errors.append(f"missing text conditions for {sid}: {sorted(missing)}")
+        if row["has_lesion"] and "box_correct" not in conditions:
+            errors.append(f"missing box_correct for lesion case: {sid}")
+        if "box_decoy" not in conditions:
+            warnings.append(f"no geometrically valid decoy box: {sid}")
+
+    report = {
+        "manifest_samples": len(rows), "prompts": len(prompts),
+        "condition_counts": dict(sorted(Counter(p["condition"] for p in prompts).items())),
+        "errors": errors, "warnings": warnings,
+    }
+    print(json.dumps(report, indent=2))
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2) + "\n")
+    if errors:
+        raise SystemExit(f"validation failed with {len(errors)} error(s)")
+
+
+if __name__ == "__main__":
+    main()

@@ -55,6 +55,8 @@ def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: l
                 "model": model, "sample_id": p["sample_id"], "prompt_id": p["prompt_id"],
                 "condition": p["condition"], "dataset": m["dataset"], "subtype": m["subtype"],
                 "cluster": m["cluster"], "has_lesion": m["has_lesion"],
+                "source_sample_id": m.get("source_sample_id", m["sample_id"]),
+                "augmentation": m.get("augmentation", "original"),
                 "lesion_area_frac": m["lesion_area_frac"], "area_frac": p["mask_area_frac"],
                 "is_empty": p["mask_path"] is None, "dice": d, "bfr": bfr,
                 "healthy_fill": healthy, "outside_recall": outside, "score": p["score"],
@@ -125,6 +127,27 @@ def text_sensitivity(df: pd.DataFrame, masks: dict) -> pd.DataFrame:
         if (model, c) in masks and (model, w) in masks:
             rows.append({"model": model, "sample_id": sid, "dataset": g.dataset.iloc[0],
                          "tsi": 1 - dice(masks[(model, c)], masks[(model, w)])})
+    return pd.DataFrame(rows)
+
+
+def augmentation_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Paired change from an original image to each label-preserving corruption."""
+    if "augmentation" not in df or not (df.augmentation != "original").any():
+        return pd.DataFrame()
+    keys = ["model", "source_sample_id", "condition"]
+    baseline = df[df.augmentation == "original"][keys + ["dice", "fail"]].rename(
+        columns={"dice": "original_dice", "fail": "original_fail"}
+    )
+    paired = df[df.augmentation != "original"].merge(baseline, on=keys, how="inner")
+    rows = []
+    for key, group in paired.groupby(["model", "dataset", "augmentation", "condition", "has_lesion"]):
+        lesion = bool(key[-1])
+        rows.append({
+            "model": key[0], "dataset": key[1], "augmentation": key[2], "condition": key[3],
+            "has_lesion": lesion, "n_pairs": len(group),
+            "mean_dice_delta": (group.dice - group.original_dice).mean() if lesion else np.nan,
+            "failure_rate_delta": (group.fail.astype(float) - group.original_fail.astype(float)).mean(),
+        })
     return pd.DataFrame(rows)
 
 
@@ -241,6 +264,7 @@ def main():
     df.to_csv(out / "per_prediction.csv", index=False)
     summary(df).to_csv(out / "summary.csv", index=False)
     text_sensitivity(df, masks).to_csv(out / "text_sensitivity.csv", index=False)
+    augmentation_summary(df).to_csv(out / "augmentation_summary.csv", index=False)
     print(f"{len(df)} predictions from {df.model.nunique()} models")
 
     if len(models) > 1:

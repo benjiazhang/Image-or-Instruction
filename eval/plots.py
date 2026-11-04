@@ -74,6 +74,21 @@ def risk_coverage(ag: pd.DataFrame, path: Path):
     plt.close(fig)
 
 
+def augmentation_robustness(table: pd.DataFrame, path: Path):
+    lesion = table[table.has_lesion]
+    if lesion.empty:
+        return
+    values = lesion.groupby(["augmentation", "model"]).mean_dice_delta.mean().unstack("model")
+    ax = values.plot.bar(figsize=(max(6, 1.2 * len(values)), 4), rot=25)
+    ax.axhline(0, color="black", lw=0.8)
+    ax.set_ylabel("mean Dice change from original")
+    ax.set_xlabel("label-preserving augmentation")
+    ax.legend(title="model", fontsize=8)
+    plt.tight_layout()
+    plt.savefig(path, dpi=150)
+    plt.close()
+
+
 def overlay(image: np.ndarray, mask: np.ndarray, color, alpha=0.45) -> np.ndarray:
     out = image.astype(float).copy()
     out[mask] = (1 - alpha) * out[mask] + alpha * np.array(color)
@@ -123,6 +138,9 @@ def main():
     pred = pd.read_csv(a / "per_prediction.csv")
     pred = pred.merge(_mask_paths(args.results, models), on=["model", "prompt_id"], how="left")
     failure_by_size(pred, figs / "failure_by_size.png")
+    aug_path = a / "augmentation_summary.csv"
+    if aug_path.exists():
+        augmentation_robustness(pd.read_csv(aug_path), figs / "augmentation_robustness.png")
 
     from eval.analyze import dependence  # reuse so the heatmap matches the CSV exactly
     if (a / "agreement.csv").exists():
