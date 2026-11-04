@@ -1,6 +1,7 @@
 """Build a manifest CSV for one dataset from its downloaded folder.
 
     python data/prepare_manifest.py busi   --root data/raw/Dataset_BUSI_with_GT --out data/manifests/busi.csv
+    python data/prepare_manifest.py busi_reconstructed --root data/BUSI-reconstructed --out data/manifests/busi.csv
     python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG           --out data/manifests/kvasir.csv
     python data/prepare_manifest.py cvc    --root data/raw/CVC-ClinicDB         --out data/manifests/cvc.csv
 
@@ -12,6 +13,7 @@ every downstream step reads one format.
 from __future__ import annotations
 
 import argparse
+import csv
 import re
 import sys
 from pathlib import Path
@@ -57,6 +59,37 @@ def busi(root: Path):
             yield _row("busi", f"busi_{cls}_{int(num):03d}", img, mask, cls)
 
 
+def busi_reconstructed(root: Path):
+    """Read the validated 780-case BUSI reconstruction created by convert_busi_parquet.py."""
+    metadata = root / "metadata.csv"
+    image_dir, mask_dir = root / "images", root / "labels"
+    if not metadata.is_file() or not image_dir.is_dir() or not mask_dir.is_dir():
+        raise FileNotFoundError(
+            "expected metadata.csv plus images/ and labels/ under reconstructed BUSI root: "
+            f"{root}"
+        )
+    with metadata.open(newline="", encoding="utf-8") as stream:
+        source_rows = list(csv.DictReader(stream))
+
+    parsed = []
+    pattern = re.compile(r"(benign|malignant|normal)_\((\d+)\)\.png$")
+    for source in source_rows:
+        filename, subtype = source.get("filename"), source.get("class_label")
+        match = pattern.fullmatch(filename or "")
+        if match is None or subtype != match.group(1):
+            raise ValueError(f"unexpected BUSI metadata row: {source}")
+        image, mask = image_dir / filename, mask_dir / filename
+        if not image.is_file() or not mask.is_file():
+            raise FileNotFoundError(f"missing reconstructed BUSI pair: image={image}, mask={mask}")
+        parsed.append((subtype, int(match.group(2)), image, mask))
+
+    order = {"benign": 0, "malignant": 1, "normal": 2}
+    for subtype, number, image, mask_path in sorted(parsed, key=lambda item: (order[item[0]], item[1])):
+        image_shape = load_rgb(image).shape[:2]
+        mask = load_mask(mask_path, image_shape)
+        yield _row("busi", f"busi_{subtype}_{number:03d}", image, mask, subtype)
+
+
 def kvasir(root: Path):
     for img in sorted((root / "images").glob("*.jpg")):
         mask = load_mask(root / "masks" / img.name)
@@ -73,7 +106,7 @@ def cvc(root: Path):
         yield _row("cvc", f"cvc_{int(img.stem):03d}", img, mask, "polyp")
 
 
-BUILDERS = {"busi": busi, "kvasir": kvasir, "cvc": cvc}
+BUILDERS = {"busi": busi, "busi_reconstructed": busi_reconstructed, "kvasir": kvasir, "cvc": cvc}
 
 
 def main():

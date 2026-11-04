@@ -12,7 +12,7 @@ On a lesion-free image every text condition is a wrong instruction.
 Box conditions (only used by box-capable models, e.g. Medical SAM3 box mode):
     box_correct  tight box around the lesion (lesion images only)
     box_partial  the lesion's box shifted so it covers 30-60% of it (lesion images only)
-    box_decoy    box of the same size with zero lesion overlap (all images)
+    box_decoy    box of the same size with zero lesion overlap (where geometrically feasible)
 """
 
 from __future__ import annotations

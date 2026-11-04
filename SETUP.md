@@ -1,6 +1,7 @@
 # Image or Instruction? — running the first three models
 
-Models: **UniBiomed**, **MedPLIB**, **Medical SAM3** (text prompts; Medical SAM3 can also take boxes).
+Models: **UniBiomed**, **MedPLIB**, **Medical SAM3**, **MedSAM**, and **BiomedParse**.
+MedSAM is box-only; BiomedParse v1 is text-only; Medical SAM3 can use both prompt kinds.
 Each model runs in its own conda env because their pinned torch/transformers versions conflict.
 Analysis and plotting run anywhere (CPU is fine).
 
@@ -26,6 +27,7 @@ python3 -m venv .venv && source .venv/bin/activate                 # once; then 
 pip install -r requirements.txt && modal setup                     # once
 modal volume create image-or-instruction                          # once
 modal volume put image-or-instruction data/raw /data/raw            # once per dataset
+modal volume put image-or-instruction data/BUSI-reconstructed /data/BUSI-reconstructed
 modal run modal_app.py::download_weights                           # unibiomed + medsam3 (~14 GB)
 modal run modal_app.py --model unibiomed --limit 20                 # smoke test
 modal run modal_app.py --model medsam3 --limit 20
@@ -56,10 +58,11 @@ All three checkpoints are public (not gated) on Hugging Face as of 2026-10-29.
 Put the downloads under `data/raw/`, then:
 
 ```bash
-python data/prepare_manifest.py busi   --root data/raw/Dataset_BUSI_with_GT --out data/manifests/busi.csv
+python data/prepare_manifest.py busi_reconstructed --root data/BUSI-reconstructed --out data/manifests/busi.csv
 python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG          --out data/manifests/kvasir.csv
 python data/prepare_manifest.py cvc    --root data/raw/CVC-ClinicDB        --out data/manifests/cvc.csv
 python prompts/make_prompts.py --manifest data/manifests/busi.csv --out prompts/busi.jsonl
+python eval/validate_experiment.py --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl
 ```
 
 LIDC-IDRI (slicing, reader consensus) is not wired in yet.
