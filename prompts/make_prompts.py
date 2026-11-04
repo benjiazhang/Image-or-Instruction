@@ -1,0 +1,128 @@
+"""Generate every prompt for a manifest, deterministically, from ground-truth masks.
+
+    python prompts/make_prompts.py --manifest data/manifests/busi.csv --out prompts/busi.jsonl
+
+Text conditions (all images):
+    correct      the true target in the model's own phrasing ("native" template)
+    para1/para2  the true target in two paraphrased phrasings (out-of-distribution prompts)
+    wrong        an implausible target from a small closed list
+    open         an open question that names no target ("any abnormality?")
+On a lesion-free image every text condition is a wrong instruction.
+
+Box conditions (only used by box-capable models, e.g. Medical SAM3 box mode):
+    box_correct  tight box around the lesion (lesion images only)
+    box_partial  the lesion's box shifted so it covers 30-60% of it (lesion images only)
+    box_decoy    box of the same size with zero lesion overlap (all images)
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.io import load_mask, read_manifest, write_jsonl  # noqa: E402
+
+TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "lidc": "lung nodule"}
+WRONG_POOL = ["breast tumor", "polyp", "lung nodule", "kidney stone", "brain tumor"]
+DECOY_FRAC_LESION_FREE = 0.2  # decoy side length on lesion-free images, as a fraction of image size
+PARTIAL_OVERLAP = (0.3, 0.6)  # box_partial covers this fraction of the lesion's box
+
+
+def _rng(sample_id: str) -> np.random.Generator:
+    return np.random.default_rng(int(hashlib.md5(sample_id.encode()).hexdigest()[:8], 16))
+
+
+def bbox(mask: np.ndarray) -> list[int] | None:
+    ys, xs = np.nonzero(mask)
+    if len(ys) == 0:
+        return None
+    return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+
+
+def decoy_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> list[int] | None:
+    """A box the size of the lesion's box (or 20% of the image) that does not touch the lesion."""
+    h, w = mask.shape
+    b = bbox(mask)
+    bw, bh = (b[2] - b[0], b[3] - b[1]) if b else (int(w * DECOY_FRAC_LESION_FREE), int(h * DECOY_FRAC_LESION_FREE))
+    if bw >= w or bh >= h:
+        return None
+    for _ in range(tries):
+        x0, y0 = int(rng.integers(0, w - bw)), int(rng.integers(0, h - bh))
+        if not mask[y0:y0 + bh, x0:x0 + bw].any():
+            return [x0, y0, x0 + bw, y0 + bh]
+    return None
+
+
+def partial_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> list[int] | None:
+    """The lesion's box shifted (each axis by up to 70% of its size, random signs) so that it covers
+    PARTIAL_OVERLAP of the lesion's box. Clipped to the image, keeping at least half its area."""
+    h, w = mask.shape
+    b = bbox(mask)
+    bw, bh = b[2] - b[0], b[3] - b[1]
+    for _ in range(tries):
+        sx, sy = rng.uniform(0, 0.7, size=2) * rng.choice([-1, 1], size=2)
+        x0, y0 = b[0] + int(round(sx * bw)), b[1] + int(round(sy * bh))
+        c = [max(x0, 0), max(y0, 0), min(x0 + bw, w), min(y0 + bh, h)]
+        area = (c[2] - c[0]) * (c[3] - c[1])
+        if c[2] <= c[0] or c[3] <= c[1] or area < 0.5 * bw * bh:
+            continue
+        inter = max(0, min(c[2], b[2]) - max(c[0], b[0])) * max(0, min(c[3], b[3]) - max(c[1], b[1]))
+        if PARTIAL_OVERLAP[0] <= inter / (bw * bh) <= PARTIAL_OVERLAP[1]:
+            return c
+    return None
+
+
+def box_stats(mask: np.ndarray, box: list[int]) -> dict:
+    """How much of the lesion's box and of the lesion itself a prompt box covers."""
+    b = bbox(mask)
+    inter = max(0, min(box[2], b[2]) - max(box[0], b[0])) * max(0, min(box[3], b[3]) - max(box[1], b[1]))
+    in_box = mask[box[1]:box[3], box[0]:box[2]].sum()
+    return {"box_overlap": round(inter / ((b[2] - b[0]) * (b[3] - b[1])), 3),
+            "lesion_in_box": round(float(in_box / mask.sum()), 3)}
+
+
+def prompts_for(row: dict) -> list[dict]:
+    rng = _rng(row["sample_id"])
+    target = TARGETS[row["dataset"]]
+    wrong = str(rng.choice([t for t in WRONG_POOL if t != target]))
+    base = {"sample_id": row["sample_id"]}
+    out = [
+        {**base, "condition": "correct", "kind": "text", "target": target, "template": "native"},
+        {**base, "condition": "para1", "kind": "text", "target": target, "template": "para1"},
+        {**base, "condition": "para2", "kind": "text", "target": target, "template": "para2"},
+        {**base, "condition": "wrong", "kind": "text", "target": wrong, "template": "native"},
+        {**base, "condition": "open", "kind": "text", "target": None, "template": "open"},
+    ]
+    mask = load_mask(row["mask_path"], (row["height"], row["width"]))
+    if row["has_lesion"]:
+        out.append({**base, "condition": "box_correct", "kind": "box", "target": target, "box": bbox(mask)})
+        pb = partial_box(mask, rng)
+        if pb is not None:
+            out.append({**base, "condition": "box_partial", "kind": "box", "target": target, "box": pb,
+                        **box_stats(mask, pb)})
+    d = decoy_box(mask, rng)
+    if d is not None:
+        out.append({**base, "condition": "box_decoy", "kind": "box", "target": target, "box": d})
+    for p in out:
+        p["prompt_id"] = f"{row['sample_id']}__{p['condition']}"
+        p.setdefault("box", None)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+    rows = [p for r in read_manifest(args.manifest) for p in prompts_for(r)]
+    write_jsonl(rows, args.out)
+    print(f"{len(rows)} prompts -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Local environment
 .venv/
 .venv-*/
@@ -15,3 +16,14 @@ checkpoints/*
 # Python
 __pycache__/
 *.py[cod]
+=======
+data/*
+!data/prepare_manifest.py
+weights/
+third_party/
+results/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+>>>>>>> main

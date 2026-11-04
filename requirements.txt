@@ -1,5 +1,9 @@
+# Local environment (Mac): data prep, the Modal CLI, analysis, plots and tests.
+# The models themselves run on Modal, in the per-model images defined in modal_app.py.
+modal>=1.6,<2
 numpy
 pandas
-pyarrow
-Pillow
+pillow
+matplotlib
+pytest
 huggingface_hub
