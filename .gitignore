@@ -1,3 +1,20 @@
+# Local environment
+.venv/
+.venv-*/
+.env
+.DS_Store
+
+# Data and generated files
+data/*
+!data/.gitkeep
+outputs/*
+!outputs/.gitkeep
+checkpoints/*
+!checkpoints/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
 data/*
 !data/prepare_manifest.py
 weights/
