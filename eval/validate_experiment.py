@@ -22,6 +22,8 @@ def main():
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--prompts", required=True)
     ap.add_argument("--out", type=Path, help="optional JSON validation report")
+    ap.add_argument("--require-expanded", action="store_true",
+                    help="require box_expanded_10 for every lesion case")
     args = ap.parse_args()
     rows, prompts = read_manifest(args.manifest), list(read_jsonl(args.prompts))
     errors, warnings = [], []
@@ -68,6 +70,8 @@ def main():
             errors.append(f"missing text conditions for {sid}: {sorted(missing)}")
         if row["has_lesion"] and "box_correct" not in conditions:
             errors.append(f"missing box_correct for lesion case: {sid}")
+        if args.require_expanded and row["has_lesion"] and "box_expanded_10" not in conditions:
+            errors.append(f"missing box_expanded_10 for lesion case: {sid}")
         if "box_decoy" not in conditions:
             warnings.append(f"no geometrically valid decoy box: {sid}")
 

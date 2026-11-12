@@ -50,6 +50,43 @@ pytest tests/
 
 The synthetic test needs no data, weights, or GPU. `dummy` follows image evidence; `stamp` follows every instruction. The analysis must distinguish them.
 
+### MedSAM BUSI tight-box smoke test
+
+This is the first Task 1 execution: inference only on a stratified 20-image BUSI subset with the exact ground-truth bounding rectangle (`box_correct`). It verifies checkpoint loading, original-to-1024 box-coordinate conversion, output-mask geometry, Dice calculation, resumable predictions, and report artefacts before any full GPU job.
+
+One-time local inference setup (the checkpoint is already under `checkpoints/medsam/`):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install torch torchvision scikit-image
+git clone https://github.com/bowang-lab/MedSAM.git third_party/MedSAM
+.venv/bin/pip install -e third_party/MedSAM
+```
+
+Run and inspect the smoke test:
+
+```bash
+bash scripts/run_medsam_busi_smoke.sh
+open results/smoke/medsam_busi_tight/analysis/summary.csv
+open results/smoke/medsam_busi_tight/figures/overlays/
+```
+
+The run writes `predictions.jsonl`, `run_metadata.json`, `summary.csv`, `per_prediction.csv`, and one image/ground-truth/prediction overlay per evaluated case. It may be rerun safely; completed prompt IDs are skipped. Do not use this 20-image result as the final baseline. After visual QA, run the full tight-box baseline on the GPU, then add expanded, partial, decoy, and BUSI-normal box conditions.
+
+The full zero-shot tight-box baseline evaluates all 647 BUSI lesion images (normal images have no correct lesion box):
+
+```bash
+bash scripts/run_medsam_busi_tight.sh
+```
+
+On this Mac CPU, expect roughly 1-1.5 hours. The same script is resumable and can be run on the GPU VM after the local baseline if a faster rerun is required.
+
+The next box-robustness condition is a separate, versioned +10% expansion experiment. It preserves the tight-baseline manifest and prompt checksum:
+
+```bash
+bash scripts/run_medsam_busi_expanded.sh
+```
+
 ## 2. Build and validate a dataset
 
 The locally available BUSI reconstruction is the recommended first dataset:
