@@ -67,18 +67,25 @@ def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: l
             })
             masks[(model, p["prompt_id"])] = pred
     df = pd.DataFrame(rows)
+    if df.empty:
+        raise RuntimeError("no usable predictions found; inspect predictions.jsonl for inference errors")
     df["size_stratum"] = size_strata(df)
     # Proposal's rigor rule: wrong-prompt behaviour counts only where the correct prompt worked.
-    ok = df[(df.condition == "correct") & df.has_lesion & ~df.fail][["model", "sample_id"]]
+    lesion = df.has_lesion.astype(bool)
+    baseline = np.where(df.condition.str.startswith("box_"), "box_correct", "correct")
+    ok = df[((df.condition == baseline) & lesion & ~df.fail)][["model", "sample_id", "condition"]]
     ok = set(map(tuple, ok.values))
-    df["clean_success"] = [(m, s) in ok for m, s in zip(df.model, df.sample_id)]
+    df["clean_success"] = [
+        (model, sample_id, base_condition) in ok
+        for model, sample_id, base_condition in zip(df.model, df.sample_id, baseline)
+    ]
     return df, masks
 
 
 def size_strata(df: pd.DataFrame) -> pd.Series:
     """Lesion-size tertiles within each dataset; lesion-free images are their own stratum."""
     out = pd.Series("lesion_free", index=df.index)
-    for ds, g in df[df.has_lesion].groupby("dataset"):
+    for ds, g in df[df.has_lesion.astype(bool)].groupby("dataset"):
         q = g.lesion_area_frac.quantile([1 / 3, 2 / 3]).values
         out[g.index] = np.where(g.lesion_area_frac <= q[0], f"{ds}_small",
                                 np.where(g.lesion_area_frac <= q[1], f"{ds}_medium", f"{ds}_large"))
@@ -122,7 +129,8 @@ def summary(df: pd.DataFrame) -> pd.DataFrame:
 
 def text_sensitivity(df: pd.DataFrame, masks: dict) -> pd.DataFrame:
     rows = []
-    for (model, sid), g in df[df.has_lesion & df.clean_success].groupby(["model", "sample_id"]):
+    eligible = df[df.has_lesion.astype(bool) & df.clean_success.astype(bool)]
+    for (model, sid), g in eligible.groupby(["model", "sample_id"]):
         c, w = f"{sid}__correct", f"{sid}__wrong"
         if (model, c) in masks and (model, w) in masks:
             rows.append({"model": model, "sample_id": sid, "dataset": g.dataset.iloc[0],

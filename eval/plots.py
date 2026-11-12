@@ -28,6 +28,27 @@ from eval.metrics import TRUE_INSTRUCTION  # noqa: E402
 
 GT_COLOR, PRED_COLOR = (0, 255, 0), (255, 0, 80)
 
+CONDITION_LABELS = {
+    "correct": "Correct text",
+    "para1": "Correct text paraphrase 1",
+    "para2": "Correct text paraphrase 2",
+    "wrong": "Wrong text",
+    "open": "Open prompt",
+    "box_correct": "Tight correct box",
+    "box_expanded_10": "Correct box +10%",
+    "box_partial": "Partial box",
+    "box_decoy": "Decoy box",
+}
+
+
+def condition_label(condition: str) -> str:
+    """Human-readable figure label while preserving stable CSV condition codes."""
+    for prefix, label in (("box_partial_", "Partial box"), ("box_decoy_", "Decoy box"),
+                          ("box_normal_", "Normal-image box")):
+        if condition.startswith(prefix):
+            return f"{label} {condition.rsplit('_', 1)[-1]}"
+    return CONDITION_LABELS.get(condition, condition.replace("_", " "))
+
 
 def dependence_heatmap(dep: pd.DataFrame, models: list[str], title: str, path: Path):
     M = dep.pivot(index="model_a", columns="model_b", values="phi").loc[models, models].values
@@ -114,7 +135,7 @@ def overlay_grid(row: dict, df: pd.DataFrame, models: list[str], conditions: lis
                 ax.imshow(overlay(image, mask, PRED_COLOR))
                 note = "empty" if r.is_empty else (f"Dice {r.dice:.2f}" if r.has_lesion and cond in TRUE_INSTRUCTION else f"area {r.area_frac:.1%}")
                 ax.set_xlabel(note + (" | says no finding" if r.says_no_finding else ""), fontsize=7)
-            axes[0, j].set_title(cond, fontsize=9)
+            axes[0, j].set_title(condition_label(cond), fontsize=9)
     for ax in axes.flat:
         ax.set_xticks([]), ax.set_yticks([])
     fig.suptitle(f"{row['sample_id']} ({row['subtype']})", fontsize=10)
@@ -139,8 +160,13 @@ def main():
     pred = pred.merge(_mask_paths(args.results, models), on=["model", "prompt_id"], how="left")
     failure_by_size(pred, figs / "failure_by_size.png")
     aug_path = a / "augmentation_summary.csv"
-    if aug_path.exists():
-        augmentation_robustness(pd.read_csv(aug_path), figs / "augmentation_robustness.png")
+    if aug_path.exists() and aug_path.stat().st_size:
+        try:
+            augmentation_table = pd.read_csv(aug_path)
+        except pd.errors.EmptyDataError:
+            augmentation_table = pd.DataFrame()
+        if not augmentation_table.empty:
+            augmentation_robustness(augmentation_table, figs / "augmentation_robustness.png")
 
     from eval.analyze import dependence  # reuse so the heatmap matches the CSV exactly
     if (a / "agreement.csv").exists():
@@ -154,7 +180,7 @@ def main():
 
     if args.manifest:
         rows = {r["sample_id"]: r for m in args.manifest for r in read_manifest(m)}
-        conds = [c for c in ["correct", "para1", "wrong", "open", "box_partial", "box_decoy"] if c in set(pred.condition)]
+        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_partial", "box_decoy"] if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index
         for sid in list(order[: args.overlays]):
