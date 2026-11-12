@@ -27,7 +27,10 @@ results/**
 !results/**/README.md
 !results/**/analysis/*.csv
 !results/**/figures/**/*.png
+# Prompt manifests are normally generated, but the exact BUSI protocol files are
+# compact experimental inputs and should travel with the report artifacts.
 prompts/*.jsonl
+!prompts/busi*.jsonl
 __pycache__/
 .pytest_cache/
 *.pyc

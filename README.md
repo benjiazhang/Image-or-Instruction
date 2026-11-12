@@ -127,7 +127,7 @@ All choices are deterministic from `sample_id`, so teammates can regenerate iden
 | `wrong` | Incorrect text-label stress test |
 | `open` | “Any abnormality?” / safe refusal test |
 | `box_correct` | Correct geometric prompt |
-| `box_partial` | Incomplete box; measures healthy-tissue obedience |
+| `box_partial_left`, `box_partial_right`, `box_partial_top`, `box_partial_bottom` | Four balanced boxes that each contain about half of the lesion pixels; measures recovery beyond incomplete evidence |
 | `box_decoy` | Healthy-tissue box; measures rubber-stamp behavior |
 
 Models only run conditions they support:
@@ -135,7 +135,7 @@ Models only run conditions they support:
 | Panel | Models | Conditions |
 |---|---|---|
 | Text | BiomedParse, UniBiomed, MedPLIB, Medical SAM3 | `correct,para1,para2,wrong,open` |
-| Box | MedSAM, Medical SAM3 | `box_correct,box_partial,box_decoy` |
+| Box | MedSAM, Medical SAM3 | `box_correct,box_expanded_10,box_partial_{left,right,top,bottom},box_decoy` |
 
 Do agreement analysis inside one compatible panel. MedSAM is deliberately box-only, so it is a vision-only control rather than a text-prompt comparator.
 

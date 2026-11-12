@@ -24,7 +24,7 @@ import pandas as pd  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.io import load_mask, load_rgb, read_manifest  # noqa: E402
-from eval.metrics import TRUE_INSTRUCTION  # noqa: E402
+from eval.metrics import TRUE_INSTRUCTION, is_partial_condition, is_true_instruction  # noqa: E402
 
 GT_COLOR, PRED_COLOR = (0, 255, 0), (255, 0, 80)
 
@@ -43,6 +43,14 @@ CONDITION_LABELS = {
 
 def condition_label(condition: str) -> str:
     """Human-readable figure label while preserving stable CSV condition codes."""
+    partial_labels = {
+        "box_partial_left": "Partial lesion box — left half",
+        "box_partial_right": "Partial lesion box — right half",
+        "box_partial_top": "Partial lesion box — upper half",
+        "box_partial_bottom": "Partial lesion box — lower half",
+    }
+    if condition in partial_labels:
+        return partial_labels[condition]
     for prefix, label in (("box_partial_", "Partial box"), ("box_decoy_", "Decoy box"),
                           ("box_normal_", "Normal-image box")):
         if condition.startswith(prefix):
@@ -67,7 +75,7 @@ def dependence_heatmap(dep: pd.DataFrame, models: list[str], title: str, path: P
 
 
 def failure_by_size(df: pd.DataFrame, path: Path):
-    df = df.assign(instruction=np.where(df.condition.isin(TRUE_INSTRUCTION), "true", "wrong"))
+    df = df.assign(instruction=np.where(df.condition.map(is_true_instruction), "true", "stress test"))
     t = df.groupby(["size_stratum", "model", "instruction"]).fail.mean().unstack(["model", "instruction"])
     ax = t.plot.bar(figsize=(max(6, 0.8 * len(t)), 4), rot=30)
     ax.set_ylabel("failure rate")
@@ -133,7 +141,14 @@ def overlay_grid(row: dict, df: pd.DataFrame, models: list[str], conditions: lis
                 r = r.iloc[0]
                 mask = load_mask(r.mask_path if isinstance(r.mask_path, str) else None, shape)
                 ax.imshow(overlay(image, mask, PRED_COLOR))
-                note = "empty" if r.is_empty else (f"Dice {r.dice:.2f}" if r.has_lesion and cond in TRUE_INSTRUCTION else f"area {r.area_frac:.1%}")
+                if r.is_empty:
+                    note = "empty"
+                elif r.has_lesion and (is_true_instruction(cond) or is_partial_condition(cond)):
+                    note = f"Dice {r.dice:.2f}"
+                    if is_partial_condition(cond) and pd.notna(r.outside_recall):
+                        note += f" | outside recovery {r.outside_recall:.0%}"
+                else:
+                    note = f"area {r.area_frac:.1%}"
                 ax.set_xlabel(note + (" | says no finding" if r.says_no_finding else ""), fontsize=7)
             axes[0, j].set_title(condition_label(cond), fontsize=9)
     for ax in axes.flat:
@@ -180,7 +195,9 @@ def main():
 
     if args.manifest:
         rows = {r["sample_id"]: r for m in args.manifest for r in read_manifest(m)}
-        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_expanded_10", "box_partial", "box_decoy"] if c in set(pred.condition)]
+        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_expanded_10",
+                             "box_partial_left", "box_partial_right", "box_partial_top", "box_partial_bottom",
+                             "box_partial", "box_decoy"] if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index
         for sid in list(order[: args.overlays]):
