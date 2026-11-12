@@ -180,7 +180,7 @@ def main():
 
     if args.manifest:
         rows = {r["sample_id"]: r for m in args.manifest for r in read_manifest(m)}
-        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_partial", "box_decoy"] if c in set(pred.condition)]
+        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_expanded_10", "box_partial", "box_decoy"] if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index
         for sid in list(order[: args.overlays]):

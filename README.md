@@ -81,6 +81,12 @@ bash scripts/run_medsam_busi_tight.sh
 
 On this Mac CPU, expect roughly 1-1.5 hours. The same script is resumable and can be run on the GPU VM after the local baseline if a faster rerun is required.
 
+The next box-robustness condition is a separate, versioned +10% expansion experiment. It preserves the tight-baseline manifest and prompt checksum:
+
+```bash
+bash scripts/run_medsam_busi_expanded.sh
+```
+
 ## 2. Build and validate a dataset
 
 The locally available BUSI reconstruction is the recommended first dataset:

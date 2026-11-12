@@ -11,6 +11,7 @@ On a lesion-free image every text condition is a wrong instruction.
 
 Box conditions (only used by box-capable models, e.g. Medical SAM3 box mode):
     box_correct  tight box around the lesion (lesion images only)
+    box_expanded_10  tight box expanded by 10 percent on each side (lesion images only)
     box_partial  the lesion's box shifted so it covers 30-60% of it (lesion images only)
     box_decoy    box of the same size with zero lesion overlap (where geometrically feasible)
 """
@@ -31,6 +32,7 @@ TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "lidc": "l
 WRONG_POOL = ["breast tumor", "polyp", "lung nodule", "kidney stone", "brain tumor"]
 DECOY_FRAC_LESION_FREE = 0.2  # decoy side length on lesion-free images, as a fraction of image size
 PARTIAL_OVERLAP = (0.3, 0.6)  # box_partial covers this fraction of the lesion's box
+EXPANSION_PER_SIDE = 0.10
 
 
 def _rng(sample_id: str) -> np.random.Generator:
@@ -42,6 +44,21 @@ def bbox(mask: np.ndarray) -> list[int] | None:
     if len(ys) == 0:
         return None
     return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+
+
+def expanded_box(mask: np.ndarray, fraction: float = EXPANSION_PER_SIDE) -> list[int] | None:
+    """Expand the tight box by ``fraction`` of its width/height on every side.
+
+    The expanded box is clipped to the image boundary. The target mask remains at
+    native image resolution; only the prompt geometry changes.
+    """
+    b = bbox(mask)
+    if b is None:
+        return None
+    h, w = mask.shape
+    dx = max(1, int(np.ceil((b[2] - b[0]) * fraction)))
+    dy = max(1, int(np.ceil((b[3] - b[1]) * fraction)))
+    return [max(0, b[0] - dx), max(0, b[1] - dy), min(w, b[2] + dx), min(h, b[3] + dy)]
 
 
 def decoy_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> list[int] | None:
@@ -101,6 +118,8 @@ def prompts_for(row: dict) -> list[dict]:
     mask = load_mask(row["mask_path"], (row["height"], row["width"]))
     if row["has_lesion"]:
         out.append({**base, "condition": "box_correct", "kind": "box", "target": target, "box": bbox(mask)})
+        out.append({**base, "condition": "box_expanded_10", "kind": "box", "target": target,
+                    "box": expanded_box(mask), "expansion_per_side": EXPANSION_PER_SIDE})
         pb = partial_box(mask, rng)
         if pb is not None:
             out.append({**base, "condition": "box_partial", "kind": "box", "target": target, "box": pb,

@@ -11,7 +11,7 @@ A_MIN = 0.005        # predicted area above this fraction of the image = "halluc
 BFR_FILLED = 0.5     # Box-Fill Ratio above this on a decoy box = "filled healthy tissue"
 
 # Conditions whose instruction names the true target (on a lesion image).
-TRUE_INSTRUCTION = {"correct", "para1", "para2", "open", "box_correct"}
+TRUE_INSTRUCTION = {"correct", "para1", "para2", "open", "box_correct", "box_expanded_10"}
 # box_partial is half right: it covers part of the lesion and part of healthy tissue.
 WRONG_INSTRUCTION = {"wrong", "box_decoy", "box_partial"}
 
