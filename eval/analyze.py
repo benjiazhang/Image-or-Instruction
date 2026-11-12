@@ -25,7 +25,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.io import load_mask, read_jsonl, read_manifest  # noqa: E402
 from eval.metrics import (TAU, TRUE_INSTRUCTION, WRONG_INSTRUCTION, box_fill_ratio, healthy_fill, outside_recall,  # noqa: E402
-                          dice, is_failure, says_no_finding)
+                          dice, is_failure, is_wrong_instruction, says_no_finding)
 
 CONSENSUS_DICE = 0.7
 N_BOOT = 1000
@@ -33,7 +33,7 @@ N_BOOT = 1000
 
 # ---------------------------------------------------------------- per prediction
 
-def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: list[str]):
+def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: list[str], clean_baseline: Path | None = None):
     meta = {r["sample_id"]: r for r in manifest}
     rows, masks = [], {}
     for model in models:
@@ -74,6 +74,16 @@ def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: l
     lesion = df.has_lesion.astype(bool)
     baseline = np.where(df.condition.str.startswith("box_"), "box_correct", "correct")
     ok = df[((df.condition == baseline) & lesion & ~df.fail)][["model", "sample_id", "condition"]]
+    # Stress conditions are often run in a separate, resumable results directory.
+    # In that case, import the immutable clean baseline rather than incorrectly
+    # treating every stress prediction as ineligible.
+    if clean_baseline:
+        external = pd.read_csv(clean_baseline)
+        required = {"model", "sample_id", "condition", "has_lesion", "fail"}
+        if missing := required - set(external.columns):
+            raise ValueError(f"clean baseline is missing columns: {sorted(missing)}")
+        external = external[external.has_lesion.astype(bool) & ~external.fail.astype(bool)]
+        ok = pd.concat([ok, external[["model", "sample_id", "condition"]]], ignore_index=True)
     ok = set(map(tuple, ok.values))
     df["clean_success"] = [
         (model, sample_id, base_condition) in ok
@@ -110,7 +120,7 @@ def cluster_bootstrap(values: pd.Series, clusters: pd.Series, n_boot: int = N_BO
 def summary(df: pd.DataFrame) -> pd.DataFrame:
     out = []
     for key, g in df.groupby(["model", "dataset", "condition", "has_lesion"]):
-        if key[2] in WRONG_INSTRUCTION and key[3]:
+        if is_wrong_instruction(key[2]) and key[3]:
             g = g[g.clean_success]
         lo, hi = cluster_bootstrap(g.fail, g.cluster)
         out.append({
@@ -259,6 +269,8 @@ def main():
     ap.add_argument("--manifest", required=True, nargs="+")
     ap.add_argument("--prompts", required=True, nargs="+")
     ap.add_argument("--results", required=True, type=Path)
+    ap.add_argument("--clean-baseline", type=Path,
+                    help="per_prediction.csv from a separate clean run, used to gate stress-test cases")
     ap.add_argument("--models", required=True)
     args = ap.parse_args()
     models = args.models.split(",")
@@ -268,7 +280,7 @@ def main():
     out = args.results / "analysis"
     out.mkdir(parents=True, exist_ok=True)
 
-    df, masks = per_prediction(manifest, prompts, args.results, models)
+    df, masks = per_prediction(manifest, prompts, args.results, models, args.clean_baseline)
     df.to_csv(out / "per_prediction.csv", index=False)
     summary(df).to_csv(out / "summary.csv", index=False)
     text_sensitivity(df, masks).to_csv(out / "text_sensitivity.csv", index=False)

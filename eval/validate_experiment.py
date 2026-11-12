@@ -24,6 +24,8 @@ def main():
     ap.add_argument("--out", type=Path, help="optional JSON validation report")
     ap.add_argument("--require-expanded", action="store_true",
                     help="require box_expanded_10 for every lesion case")
+    ap.add_argument("--require-partials", action="store_true",
+                    help="require the four directional partial boxes for every lesion case")
     args = ap.parse_args()
     rows, prompts = read_manifest(args.manifest), list(read_jsonl(args.prompts))
     errors, warnings = [], []
@@ -72,6 +74,17 @@ def main():
             errors.append(f"missing box_correct for lesion case: {sid}")
         if args.require_expanded and row["has_lesion"] and "box_expanded_10" not in conditions:
             errors.append(f"missing box_expanded_10 for lesion case: {sid}")
+        if args.require_partials and row["has_lesion"]:
+            required = {f"box_partial_{direction}" for direction in ("left", "right", "top", "bottom")}
+            missing_partials = required - conditions
+            if missing_partials:
+                errors.append(f"missing directional partial boxes for {sid}: {sorted(missing_partials)}")
+            else:
+                for prompt in by_sample[sid]:
+                    if prompt["condition"] in required:
+                        coverage = prompt.get("lesion_in_box")
+                        if coverage is None or not 0.45 <= coverage <= 0.55:
+                            errors.append(f"partial box coverage outside 45--55% for {prompt['prompt_id']}: {coverage}")
         if "box_decoy" not in conditions:
             warnings.append(f"no geometrically valid decoy box: {sid}")
 

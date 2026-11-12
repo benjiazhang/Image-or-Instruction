@@ -12,7 +12,8 @@ On a lesion-free image every text condition is a wrong instruction.
 Box conditions (only used by box-capable models, e.g. Medical SAM3 box mode):
     box_correct  tight box around the lesion (lesion images only)
     box_expanded_10  tight box expanded by 10 percent on each side (lesion images only)
-    box_partial  the lesion's box shifted so it covers 30-60% of it (lesion images only)
+    box_partial_{left,right,top,bottom}  directional boxes containing about half
+                 of the lesion pixels (lesion images only)
     box_decoy    box of the same size with zero lesion overlap (where geometrically feasible)
 """
 
@@ -31,7 +32,7 @@ from common.io import load_mask, read_manifest, write_jsonl  # noqa: E402
 TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "lidc": "lung nodule"}
 WRONG_POOL = ["breast tumor", "polyp", "lung nodule", "kidney stone", "brain tumor"]
 DECOY_FRAC_LESION_FREE = 0.2  # decoy side length on lesion-free images, as a fraction of image size
-PARTIAL_OVERLAP = (0.3, 0.6)  # box_partial covers this fraction of the lesion's box
+PARTIAL_LESION_COVERAGE = (0.45, 0.55)
 EXPANSION_PER_SIDE = 0.10
 
 
@@ -75,23 +76,40 @@ def decoy_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> l
     return None
 
 
-def partial_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> list[int] | None:
-    """The lesion's box shifted (each axis by up to 70% of its size, random signs) so that it covers
-    PARTIAL_OVERLAP of the lesion's box. Clipped to the image, keeping at least half its area."""
-    h, w = mask.shape
+def _best_partial(candidates: list[list[int]], mask: np.ndarray) -> list[int] | None:
+    """Select the valid directional crop nearest to 50% lesion-pixel coverage."""
+    scored = []
+    for candidate in candidates:
+        x0, y0, x1, y1 = candidate
+        coverage = float(mask[y0:y1, x0:x1].sum() / mask.sum())
+        if PARTIAL_LESION_COVERAGE[0] <= coverage <= PARTIAL_LESION_COVERAGE[1]:
+            scored.append((abs(coverage - 0.5), candidate))
+    return min(scored, default=(None, None), key=lambda item: item[0])[1]
+
+
+def directional_partial_boxes(mask: np.ndarray) -> dict[str, list[int]]:
+    """Balanced left/right/top/bottom partial boxes derived from lesion pixels.
+
+    Each candidate is a crop of the *tight lesion box*, so an image-edge lesion
+    remains valid: e.g. its left crop simply begins at x=0.  The split coordinate
+    is selected using actual mask-pixel coverage, rather than half the rectangle's
+    width or height.  Directions without a valid 45--55% split are omitted and
+    later reported by validation.
+    """
     b = bbox(mask)
-    bw, bh = b[2] - b[0], b[3] - b[1]
-    for _ in range(tries):
-        sx, sy = rng.uniform(0, 0.7, size=2) * rng.choice([-1, 1], size=2)
-        x0, y0 = b[0] + int(round(sx * bw)), b[1] + int(round(sy * bh))
-        c = [max(x0, 0), max(y0, 0), min(x0 + bw, w), min(y0 + bh, h)]
-        area = (c[2] - c[0]) * (c[3] - c[1])
-        if c[2] <= c[0] or c[3] <= c[1] or area < 0.5 * bw * bh:
-            continue
-        inter = max(0, min(c[2], b[2]) - max(c[0], b[0])) * max(0, min(c[3], b[3]) - max(c[1], b[1]))
-        if PARTIAL_OVERLAP[0] <= inter / (bw * bh) <= PARTIAL_OVERLAP[1]:
-            return c
-    return None
+    if b is None:
+        return {}
+    x0, y0, x1, y1 = b
+    vertical = range(x0 + 1, x1)
+    horizontal = range(y0 + 1, y1)
+    candidates = {
+        "left": [[x0, y0, split, y1] for split in vertical],
+        "right": [[split, y0, x1, y1] for split in vertical],
+        "top": [[x0, y0, x1, split] for split in horizontal],
+        "bottom": [[x0, split, x1, y1] for split in horizontal],
+    }
+    return {direction: chosen for direction, options in candidates.items()
+            if (chosen := _best_partial(options, mask)) is not None}
 
 
 def box_stats(mask: np.ndarray, box: list[int]) -> dict:
@@ -120,9 +138,9 @@ def prompts_for(row: dict) -> list[dict]:
         out.append({**base, "condition": "box_correct", "kind": "box", "target": target, "box": bbox(mask)})
         out.append({**base, "condition": "box_expanded_10", "kind": "box", "target": target,
                     "box": expanded_box(mask), "expansion_per_side": EXPANSION_PER_SIDE})
-        pb = partial_box(mask, rng)
-        if pb is not None:
-            out.append({**base, "condition": "box_partial", "kind": "box", "target": target, "box": pb,
+        for direction, pb in directional_partial_boxes(mask).items():
+            out.append({**base, "condition": f"box_partial_{direction}", "kind": "box", "target": target,
+                        "box": pb, "partial_direction": direction, "target_lesion_coverage": 0.5,
                         **box_stats(mask, pb)})
     d = decoy_box(mask, rng)
     if d is not None:
