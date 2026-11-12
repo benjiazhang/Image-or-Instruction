@@ -19,7 +19,14 @@ data/*
 !data/prepare_manifest.py
 weights/
 third_party/
-results/
+# Generated experiment outputs: retain only compact, report-ready artifacts.
+# Raw masks, predictions, logs, and local Matplotlib caches remain reproducible
+# from the run scripts and are intentionally not committed.
+results/**
+!results/**/
+!results/**/README.md
+!results/**/analysis/*.csv
+!results/**/figures/**/*.png
 prompts/*.jsonl
 __pycache__/
 .pytest_cache/
