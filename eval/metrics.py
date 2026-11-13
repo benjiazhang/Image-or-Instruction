@@ -23,12 +23,17 @@ def is_decoy_condition(condition: str) -> bool:
     return condition == "box_decoy" or condition.startswith("box_decoy_")
 
 
+def is_normal_box_condition(condition: str) -> bool:
+    return condition.startswith("box_normal_")
+
+
 def is_true_instruction(condition: str) -> bool:
     return condition in TRUE_INSTRUCTION
 
 
 def is_wrong_instruction(condition: str) -> bool:
-    return condition in WRONG_INSTRUCTION or is_partial_condition(condition) or is_decoy_condition(condition)
+    return (condition in WRONG_INSTRUCTION or is_partial_condition(condition)
+            or is_decoy_condition(condition) or is_normal_box_condition(condition))
 
 _NO_FINDING = re.compile(
     r"\b(no (finding|abnormal|lesion|tumou?r|polyp|nodule|evidence|sign)s?|"

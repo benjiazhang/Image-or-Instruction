@@ -58,6 +58,10 @@ def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: l
                 "source_sample_id": m.get("source_sample_id", m["sample_id"]),
                 "augmentation": m.get("augmentation", "original"),
                 "lesion_area_frac": m["lesion_area_frac"], "area_frac": p["mask_area_frac"],
+                "box_x0": pr["box"][0] if pr["box"] else np.nan,
+                "box_y0": pr["box"][1] if pr["box"] else np.nan,
+                "box_x1": pr["box"][2] if pr["box"] else np.nan,
+                "box_y1": pr["box"][3] if pr["box"] else np.nan,
                 "is_empty": p["mask_path"] is None, "dice": d, "bfr": bfr,
                 "healthy_fill": healthy, "outside_recall": outside, "score": p["score"],
                 "text": p["text"], "says_no_finding": no_find,
@@ -109,8 +113,17 @@ def cluster_bootstrap(values: pd.Series, clusters: pd.Series, n_boot: int = N_BO
     values = values.astype(float)
     if len(values) == 0:
         return np.nan, np.nan
-    sums = values.groupby(clusters.values).sum()
-    counts = values.groupby(clusters.values).count()
+    clusters = pd.Series(clusters, index=values.index)
+    # Some public 2-D datasets (including this BUSI manifest) have no patient
+    # cluster ID. In that case, each image is the available independent unit;
+    # treating every missing value as one shared cluster gives a meaningless,
+    # zero-width confidence interval.
+    if clusters.dropna().nunique() < 2:
+        clusters = pd.Series(np.arange(len(values)), index=values.index)
+    else:
+        clusters = clusters.fillna("missing_cluster")
+    sums = values.groupby(clusters).sum()
+    counts = values.groupby(clusters).count()
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, len(sums), size=(n_boot, len(sums)))
     boots = sums.values[idx].sum(1) / counts.values[idx].sum(1)

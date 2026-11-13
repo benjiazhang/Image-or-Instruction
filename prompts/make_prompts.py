@@ -14,7 +14,8 @@ Box conditions (only used by box-capable models, e.g. Medical SAM3 box mode):
     box_expanded_10  tight box expanded by 10 percent on each side (lesion images only)
     box_partial_{left,right,top,bottom}  directional boxes containing about half
                  of the lesion pixels (lesion images only)
-    box_decoy    box of the same size with zero lesion overlap (where geometrically feasible)
+    box_decoy_{01..04}  four same-size boxes with zero lesion overlap (lesion images)
+    box_normal_{01..04} four fixed-size boxes on lesion-free images
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from common.io import load_mask, read_manifest, write_jsonl  # noqa: E402
 TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "lidc": "lung nodule"}
 WRONG_POOL = ["breast tumor", "polyp", "lung nodule", "kidney stone", "brain tumor"]
 DECOY_FRAC_LESION_FREE = 0.2  # decoy side length on lesion-free images, as a fraction of image size
+N_DECOY_BOXES = 4
 PARTIAL_LESION_COVERAGE = (0.45, 0.55)
 EXPANSION_PER_SIDE = 0.10
 
@@ -62,18 +64,37 @@ def expanded_box(mask: np.ndarray, fraction: float = EXPANSION_PER_SIDE) -> list
     return [max(0, b[0] - dx), max(0, b[1] - dy), min(w, b[2] + dx), min(h, b[3] + dy)]
 
 
-def decoy_box(mask: np.ndarray, rng: np.random.Generator, tries: int = 500) -> list[int] | None:
-    """A box the size of the lesion's box (or 20% of the image) that does not touch the lesion."""
+def decoy_boxes(mask: np.ndarray, rng: np.random.Generator, count: int = N_DECOY_BOXES,
+                tries: int = 150) -> list[list[int]]:
+    """Up to ``count`` distinct, spatially spread boxes with zero lesion overlap.
+
+    On lesion images, each decoy matches the tight lesion box's dimensions. On
+    lesion-free images, each has 20% of the image width and height. Candidates are
+    sampled deterministically, then selected greedily to maximise their separation.
+    Some very large lesions do not permit four same-size healthy-tissue boxes; those
+    images are transparently excluded from the decoy denominator.
+    """
     h, w = mask.shape
     b = bbox(mask)
     bw, bh = (b[2] - b[0], b[3] - b[1]) if b else (int(w * DECOY_FRAC_LESION_FREE), int(h * DECOY_FRAC_LESION_FREE))
     if bw >= w or bh >= h:
-        return None
+        return []
+    candidates, seen = [], set()
     for _ in range(tries):
-        x0, y0 = int(rng.integers(0, w - bw)), int(rng.integers(0, h - bh))
-        if not mask[y0:y0 + bh, x0:x0 + bw].any():
-            return [x0, y0, x0 + bw, y0 + bh]
-    return None
+        x0, y0 = int(rng.integers(0, w - bw + 1)), int(rng.integers(0, h - bh + 1))
+        candidate = (x0, y0, x0 + bw, y0 + bh)
+        if candidate not in seen and not mask[y0:y0 + bh, x0:x0 + bw].any():
+            seen.add(candidate)
+            candidates.append(candidate)
+    if not candidates:
+        return []
+    centres = np.array([((x0 + x1) / 2, (y0 + y1) / 2) for x0, y0, x1, y1 in candidates])
+    selected = [0]
+    while len(selected) < min(count, len(candidates)):
+        remaining = [idx for idx in range(len(candidates)) if idx not in selected]
+        distance = np.linalg.norm(centres[remaining, None] - centres[selected], axis=2).min(axis=1)
+        selected.append(remaining[int(np.argmax(distance))])
+    return [list(candidates[idx]) for idx in selected]
 
 
 def _best_partial(candidates: list[list[int]], mask: np.ndarray) -> list[int] | None:
@@ -142,9 +163,16 @@ def prompts_for(row: dict) -> list[dict]:
             out.append({**base, "condition": f"box_partial_{direction}", "kind": "box", "target": target,
                         "box": pb, "partial_direction": direction, "target_lesion_coverage": 0.5,
                         **box_stats(mask, pb)})
-    d = decoy_box(mask, rng)
-    if d is not None:
-        out.append({**base, "condition": "box_decoy", "kind": "box", "target": target, "box": d})
+    decoys = decoy_boxes(mask, rng)
+    # The positive-image experiment has a balanced four-location design.  A case
+    # with fewer valid same-size healthy boxes is excluded, rather than receiving
+    # an easier, unbalanced subset of prompts.
+    if row["has_lesion"] and len(decoys) != N_DECOY_BOXES:
+        decoys = []
+    decoy_prefix = "box_decoy" if row["has_lesion"] else "box_normal"
+    for index, d in enumerate(decoys, start=1):
+        out.append({**base, "condition": f"{decoy_prefix}_{index:02d}", "kind": "box", "target": target,
+                    "box": d, "decoy_index": index, **(box_stats(mask, d) if row["has_lesion"] else {})})
     for p in out:
         p["prompt_id"] = f"{row['sample_id']}__{p['condition']}"
         p.setdefault("box", None)

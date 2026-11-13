@@ -18,6 +18,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patches as patches  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.io import load_mask, load_rgb, read_manifest  # noqa: E402
 from eval.metrics import TRUE_INSTRUCTION, is_partial_condition, is_true_instruction  # noqa: E402
 
-GT_COLOR, PRED_COLOR = (0, 255, 0), (255, 0, 80)
+GT_COLOR, PRED_COLOR, PROMPT_BOX_COLOR = (0, 255, 0), (255, 0, 80), "#ffd60a"
 
 CONDITION_LABELS = {
     "correct": "Correct text",
@@ -51,6 +52,10 @@ def condition_label(condition: str) -> str:
     }
     if condition in partial_labels:
         return partial_labels[condition]
+    if condition.startswith("box_decoy_"):
+        return f"Decoy healthy-tissue box {int(condition.rsplit('_', 1)[-1])}"
+    if condition.startswith("box_normal_"):
+        return f"Normal-image control box {int(condition.rsplit('_', 1)[-1])}"
     for prefix, label in (("box_partial_", "Partial box"), ("box_decoy_", "Decoy box"),
                           ("box_normal_", "Normal-image box")):
         if condition.startswith(prefix):
@@ -128,6 +133,10 @@ def overlay_grid(row: dict, df: pd.DataFrame, models: list[str], conditions: lis
     image = load_rgb(row["image_path"])
     shape = image.shape[:2]
     gt = load_mask(row["mask_path"], shape)
+    # A combined decoy/normal run has different conditions on lesion and normal
+    # images. Do not devote report panels to conditions this image never received.
+    conditions = [condition for condition in conditions
+                  if not df[(df.sample_id == row["sample_id"]) & (df.condition == condition)].empty]
     fig, axes = plt.subplots(len(models), len(conditions) + 1,
                              figsize=(2.2 * (len(conditions) + 1), 2.2 * len(models)), squeeze=False)
     for i, model in enumerate(models):
@@ -141,6 +150,11 @@ def overlay_grid(row: dict, df: pd.DataFrame, models: list[str], conditions: lis
                 r = r.iloc[0]
                 mask = load_mask(r.mask_path if isinstance(r.mask_path, str) else None, shape)
                 ax.imshow(overlay(image, mask, PRED_COLOR))
+                if pd.notna(r.box_x0):
+                    ax.add_patch(patches.Rectangle(
+                        (r.box_x0, r.box_y0), r.box_x1 - r.box_x0, r.box_y1 - r.box_y0,
+                        fill=False, edgecolor=PROMPT_BOX_COLOR, linestyle="--", linewidth=1.4,
+                    ))
                 if r.is_empty:
                     note = "empty"
                 elif r.has_lesion and (is_true_instruction(cond) or is_partial_condition(cond)):
@@ -197,7 +211,10 @@ def main():
         rows = {r["sample_id"]: r for m in args.manifest for r in read_manifest(m)}
         conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_expanded_10",
                              "box_partial_left", "box_partial_right", "box_partial_top", "box_partial_bottom",
-                             "box_partial", "box_decoy"] if c in set(pred.condition)]
+                             "box_partial", "box_decoy",
+                             "box_decoy_01", "box_decoy_02", "box_decoy_03", "box_decoy_04",
+                             "box_normal_01", "box_normal_02", "box_normal_03", "box_normal_04"]
+                 if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index
         for sid in list(order[: args.overlays]):
