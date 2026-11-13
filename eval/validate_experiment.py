@@ -26,6 +26,8 @@ def main():
                     help="require box_expanded_10 for every lesion case")
     ap.add_argument("--require-partials", action="store_true",
                     help="require the four directional partial boxes for every lesion case")
+    ap.add_argument("--require-balanced-decoys", action="store_true",
+                    help="reject lesion cases with 1--3 decoys; permits zero when four same-size healthy boxes do not fit")
     args = ap.parse_args()
     rows, prompts = read_manifest(args.manifest), list(read_jsonl(args.prompts))
     errors, warnings = [], []
@@ -60,7 +62,7 @@ def main():
             x0, y0, x1, y1 = box
             if not (0 <= x0 < x1 <= row["width"] and 0 <= y0 < y1 <= row["height"]):
                 errors.append(f"out-of-bounds box for {pid}: {box}")
-            elif prompt["condition"] == "box_decoy":
+            elif prompt["condition"] == "box_decoy" or prompt["condition"].startswith("box_decoy_"):
                 gt = load_mask(row["mask_path"], (row["height"], row["width"]))
                 if gt[y0:y1, x0:x1].any():
                     errors.append(f"decoy box overlaps lesion: {pid}")
@@ -85,12 +87,22 @@ def main():
                         coverage = prompt.get("lesion_in_box")
                         if coverage is None or not 0.45 <= coverage <= 0.55:
                             errors.append(f"partial box coverage outside 45--55% for {prompt['prompt_id']}: {coverage}")
-        if "box_decoy" not in conditions:
+        if args.require_balanced_decoys and row["has_lesion"]:
+            decoys = {condition for condition in conditions if condition.startswith("box_decoy_")}
+            if decoys and decoys != {f"box_decoy_{index:02d}" for index in range(1, 5)}:
+                errors.append(f"unbalanced decoy set for {sid}: {sorted(decoys)}")
+        if row["has_lesion"] and not any(condition == "box_decoy" or condition.startswith("box_decoy_")
+                                       for condition in conditions):
             warnings.append(f"no geometrically valid decoy box: {sid}")
 
     report = {
         "manifest_samples": len(rows), "prompts": len(prompts),
         "condition_counts": dict(sorted(Counter(p["condition"] for p in prompts).items())),
+        "decoy_eligible_lesion_cases": sum(
+            all(f"box_decoy_{index:02d}" in {p["condition"] for p in by_sample[row["sample_id"]]}
+                for index in range(1, 5))
+            for row in rows if row["has_lesion"]
+        ),
         "errors": errors, "warnings": warnings,
     }
     print(json.dumps(report, indent=2))
