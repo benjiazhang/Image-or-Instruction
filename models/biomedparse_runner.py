@@ -54,6 +54,8 @@ class BiomedParseRunner(Runner):
         self.threshold = threshold
 
     def instruction(self, prompt: dict) -> str:
+        if prompt.get("phrase") is not None:  # shared text-suite phrase (make_text_prompts.py)
+            return prompt["phrase"]
         return PROMPT_TEMPLATES[prompt["template"]].format(target=prompt["target"])
 
     def set_image(self, image: np.ndarray, path: str) -> None:

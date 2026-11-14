@@ -22,6 +22,17 @@ SHARED_TEMPLATES = {
 }
 
 
+def text_target(prompt: dict) -> str | None:
+    """The exact target phrase of a text or joint prompt.
+
+    Versioned text-suite files (prompts/make_text_prompts.py) store the phrase every
+    text model receives, e.g. para1 = "tumor in this breast ultrasound image", so all
+    models in the text panel get identical wording. Older prompt files have only
+    ``target`` and leave the paraphrase to each runner's templates.
+    """
+    return prompt.get("phrase") or prompt.get("target")
+
+
 @dataclass
 class Prediction:
     mask: np.ndarray | None
@@ -34,9 +45,14 @@ class Runner:
     name: str = "base"
     supports_box: bool = False
     supports_text: bool = True
+    supports_joint: bool = False  # box + text in one forward pass (Medical SAM3)
     native_template: str = "Please segment the {target} in this image."
+    # Sentence wrapped around a fixed target phrase; the phrase itself carries the paraphrase.
+    phrase_template: str | None = None
 
     def instruction(self, prompt: dict) -> str:
+        if prompt.get("phrase") is not None:
+            return (self.phrase_template or self.native_template).format(target=prompt["phrase"])
         template = self.native_template if prompt["template"] == "native" else SHARED_TEMPLATES[prompt["template"]]
         return template.format(target=prompt["target"])
 
@@ -47,7 +63,8 @@ class Runner:
     def supports_prompt(self, prompt: dict) -> bool:
         """Whether this runner can meaningfully answer a generated prompt."""
         return ((prompt["kind"] == "text" and self.supports_text) or
-                (prompt["kind"] == "box" and self.supports_box))
+                (prompt["kind"] == "box" and self.supports_box) or
+                (prompt["kind"] == "joint" and self.supports_joint))
 
     def predict(self, prompt: dict) -> Prediction:
         raise NotImplementedError
@@ -59,12 +76,13 @@ class ThresholdRunner(Runner):
 
     name = "dummy"
     supports_box = True
+    supports_joint = True
 
     def predict(self, prompt: dict) -> Prediction:
         gray = self.image.mean(axis=2)
         mask = gray > 200
         return Prediction(mask=mask if mask.any() else None, text="dummy", score=float(mask.mean()),
-                          instruction=self.instruction(prompt) if prompt["kind"] == "text" else None)
+                          instruction=self.instruction(prompt) if prompt["kind"] != "box" else None)
 
 
 class RubberStampRunner(Runner):
@@ -73,18 +91,19 @@ class RubberStampRunner(Runner):
 
     name = "stamp"
     supports_box = True
+    supports_joint = True
 
     def predict(self, prompt: dict) -> Prediction:
         h, w = self.image.shape[:2]
         mask = np.zeros((h, w), dtype=bool)
-        if prompt["kind"] == "box":
+        if prompt["kind"] in ("box", "joint"):
             x0, y0, x1, y1 = prompt["box"]
             mask[y0:y1, x0:x1] = True
         else:
             yy, xx = np.ogrid[:h, :w]
             mask = (yy - h / 2) ** 2 + (xx - w / 2) ** 2 < (min(h, w) / 6) ** 2
         return Prediction(mask=mask, text="Sure, it is [SEG].", score=1.0,
-                          instruction=self.instruction(prompt) if prompt["kind"] == "text" else None)
+                          instruction=self.instruction(prompt) if prompt["kind"] != "box" else None)
 
 
 def get_runner(name: str, **kwargs) -> Runner:

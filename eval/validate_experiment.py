@@ -54,7 +54,9 @@ def main():
             continue
         by_sample[sid].append(prompt)
         row = by_id[sid]
-        if prompt["kind"] == "box":
+        if prompt["kind"] == "text" and prompt.get("suite") and prompt["condition"] != "open" and not prompt.get("phrase"):
+            errors.append(f"text-suite prompt without a phrase: {pid}")
+        if prompt["kind"] in ("box", "joint"):
             box = prompt.get("box")
             if not isinstance(box, list) or len(box) != 4:
                 errors.append(f"invalid box for {pid}")
@@ -62,7 +64,7 @@ def main():
             x0, y0, x1, y1 = box
             if not (0 <= x0 < x1 <= row["width"] and 0 <= y0 < y1 <= row["height"]):
                 errors.append(f"out-of-bounds box for {pid}: {box}")
-            elif prompt["condition"] == "box_decoy" or prompt["condition"].startswith("box_decoy_"):
+            elif prompt["condition"] == "box_decoy" or prompt["condition"].startswith(("box_decoy_", "joint_box_decoy_")):
                 gt = load_mask(row["mask_path"], (row["height"], row["width"]))
                 if gt[y0:y1, x0:x1].any():
                     errors.append(f"decoy box overlaps lesion: {pid}")

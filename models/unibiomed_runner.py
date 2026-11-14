@@ -25,6 +25,7 @@ NATIVE_OPEN = ("<image>Can we observe any signs of abnormality? "
 class UniBiomedRunner(Runner):
     name = "unibiomed"
     native_template = NATIVE_SEG
+    phrase_template = NATIVE_SEG
 
     def __init__(self, model_path: str = "Luffy503/UniBiomed", **_):
         self.model = AutoModelForCausalLM.from_pretrained(

@@ -29,10 +29,13 @@ common/io.py                    shared image, CSV, and JSONL I/O
 data/prepare_manifest.py        dataset folder -> manifest + binary masks
 data/augment_manifest.py        deterministic label-preserving corruptions
 prompts/make_prompts.py         manifest -> prompt suite
+TEXT_SUITE.md                   what the text suite contains and how to add a model (GCP)
+prompts/make_text_prompts.py    shared text suite + Medical SAM3 joint box+text (busi_text_v2.jsonl, single-lesion BUSI)
 prompts/preview_boxes.py        visual QA for correct/partial/decoy boxes
 models/*_runner.py              one Runner implementation per model
 run_inference.py                standardized, resumable inference output
-modal_app.py                    per-model Modal images, weights, and GPU entry points
+gcp/                            Google Cloud VMs, per-model envs, run/pull scripts (primary GPU path)
+modal_app.py                    per-model Modal images, weights, and GPU entry points (MedPLIB text suite)
 eval/validate_experiment.py     preflight validation before GPU work
 eval/analyze.py                 quantitative evaluation tables
 eval/plots.py                   plots and prediction overlays
@@ -136,6 +139,27 @@ Models only run conditions they support:
 |---|---|---|
 | Text | BiomedParse, UniBiomed, MedPLIB, Medical SAM3 | `correct,para1,para2,wrong,open` |
 | Box | MedSAM, Medical SAM3 | `box_correct,box_expanded_10,box_partial_{left,right,top,bottom},box_decoy` |
+| Joint | Medical SAM3 | `joint_box_correct,joint_box_decoy_{01..04},joint_box_normal_{01..04}` |
+
+### Shared text-prompt suite (`prompts/busi_text_v2.jsonl`)
+
+The text panel uses one frozen phrase per condition and image, stored in the prompt row. Every
+model receives the identical phrase inside its own native sentence. The BUSI phrases are `correct`
+"breast tumor", `para1` "tumor in this breast ultrasound image", `para2` "breast tumor region", and `wrong`
+from {lung nodule, colonic polyp, kidney stone} by sample ID. On normal images `correct` is the
+`normal_target` test. The joint rows reuse the exact boxes in `busi_decoy_v1.jsonl`. See
+`results/busi_text/README.md` for the per-model instructions.
+
+The text suite runs on **single-lesion BUSI**: the 17 images with more than one annotated lesion
+(more than one mask file) are excluded, leaving 763 images (`data/manifests/busi_single_lesion.csv`).
+The partner's box-only files (`busi.jsonl`, `busi_decoy_v1.jsonl`) still cover all 780.
+
+```bash
+python prompts/make_text_prompts.py --manifest data/manifests/busi.csv \
+  --box-prompts prompts/busi_decoy_v1.jsonl --exclude-multi-lesion --out-manifest data/manifests/busi_single_lesion.csv --out prompts/busi_text_v2.jsonl
+bash gcp/run.sh unibiomed 20          # see gcp/README.md for VM setup
+bash gcp/pull.sh smoke && bash scripts/analyze_text_suite_busi.sh smoke
+```
 
 Do agreement analysis inside one compatible panel. MedSAM is deliberately box-only, so it is a vision-only control rather than a text-prompt comparator.
 
@@ -170,7 +194,15 @@ python eval/validate_experiment.py \
 
 Analyze originals and corruptions together by passing both manifests and prompt files to `eval/analyze.py`. The result includes paired Dice and failure-rate change by augmentation.
 
-## 5. GPU inference with Modal
+## 5. GPU inference
+
+**Google Cloud is the primary path for the text suite.** See `gcp/README.md`. In short:
+create an L4 VM (UniBiomed, Medical SAM3), then run `gcp/push.sh` and
+`gcp/setup_vm.sh`, followed by `gcp/run.sh <model> 20`. MedPLIB needs more than an L4's 24 GB, so it runs on
+Modal: `modal run modal_app.py --model medplib --suite text_v2 --limit 20`. Either launcher works for any model;
+they read the same prompt file and write the same `results/busi_text/<model>/` folders.
+
+### Modal (MedPLIB, and anyone without GCP)
 
 Data preparation, validation, metrics, and plots run locally. Real model inference needs an NVIDIA GPU. Use an L4 (24 GB) for MedSAM, BiomedParse, UniBiomed, and Medical SAM3; MedPLIB needs roughly 40–48 GB VRAM.
 

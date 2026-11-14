@@ -13,10 +13,17 @@ Each run (manifests and prompts in data/manifests, prompts/ travel with the code
     modal run modal_app.py --model medsam3 --limit 20
     modal volume get image-or-instruction results/busi/unibiomed results/busi/   # one model per call
 
+Shared text suite, single-lesion BUSI (prompts/busi_text_v2.jsonl; same outputs as the GCP runs):
+    modal run modal_app.py --model medplib --suite text_v2 --limit 20   # -> results/smoke/busi_text
+    modal run modal_app.py --model medplib --suite text_v2              # -> results/busi_text
+    modal volume get image-or-instruction results/busi_text/medplib results/busi_text/
+
 Volume layout:  /data/{raw,processed}   /weights/<model>   /results/<dataset>/<model>
 """
 
 from __future__ import annotations
+
+import os
 
 from pathlib import Path
 
@@ -74,6 +81,10 @@ medsam_image = with_code(
 
 # BiomedParse v1 is the released 2D model compatible with biomedparse_v1.pt.
 # Pin the official inference branch revision; v2 has a different 3D architecture.
+# Its env is Python 3.9, which current Modal image builders reject. Modal builds every image in
+# the app on each run, so the BiomedParse function is only defined with MODAL_BIOMEDPARSE=1;
+# otherwise a 3.9 build error would block all the other models too.
+WITH_BIOMEDPARSE = os.environ.get("MODAL_BIOMEDPARSE") == "1"
 biomedparse_base = modal.Image.debian_slim(python_version="3.9").apt_install(
     "git", "libgl1", "libglib2.0-0", "openmpi-bin", "libopenmpi-dev"
 )
@@ -151,7 +162,7 @@ def download_weights(models: str = "unibiomed,medsam3"):
     print("weights on volume:", sorted(p.name for p in Path(w).iterdir()))
 
 
-def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]):
+def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str], suite: str = ""):
     import os
     import subprocess
 
@@ -163,9 +174,18 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
         if not (Path(CODE) / sub).exists():
             os.symlink(target, Path(CODE) / sub)
 
+    # suite="text_v2": the shared text suite on single-lesion images (prompts/<dataset>_text_v2.jsonl,
+    # data/manifests/<dataset>_single_lesion.csv), written to the same folders as the GCP runs
+    # (results/<dataset>_text, or results/smoke/<dataset>_text).
+    if suite:
+        manifest = f"data/manifests/{dataset}_single_lesion.csv"
+        prompts = f"prompts/{dataset}_{suite}.jsonl"
+        out = f"results/smoke/{dataset}_text" if limit else f"results/{dataset}_text"
+    else:
+        manifest, prompts, out = f"data/manifests/{dataset}.csv", f"prompts/{dataset}.jsonl", f"results/{dataset}"
     cmd = ["python", "run_inference.py", "--model", model,
-           "--manifest", f"data/manifests/{dataset}.csv", "--prompts", f"prompts/{dataset}.jsonl",
-           "--out", f"results/{dataset}", *extra]
+           "--manifest", manifest, "--prompts", prompts,
+           "--out", out, *extra]
     if limit:
         cmd += ["--limit", str(limit)]
     if conditions:
@@ -185,38 +205,52 @@ W = f"{VOL_PATH}/weights"
 
 
 @app.function(image=unibiomed_image, **RUN)
-def run_unibiomed(dataset: str = "busi", limit: int = 0, conditions: str = ""):
-    _run("unibiomed", dataset, limit, conditions, ["--model-path", f"{W}/unibiomed"])
+def run_unibiomed(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
+    _run("unibiomed", dataset, limit, conditions, ["--model-path", f"{W}/unibiomed"], suite=suite)
 
 
 @app.function(image=medsam3_image, **RUN)
-def run_medsam3(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+def run_medsam3(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
     _run("medsam3", dataset, limit, conditions or "correct,para1,para2,wrong,open,box_correct,box_partial,box_decoy",
-         ["--repo-root", "/opt/Medical-SAM3", "--checkpoint", f"{W}/medsam3/checkpoint_2D.pt"])
+         ["--repo-root", "/opt/Medical-SAM3", "--checkpoint", f"{W}/medsam3/checkpoint_2D.pt"], suite=suite)
 
 
 @app.function(image=medsam_image, **RUN)
-def run_medsam(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+def run_medsam(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
     _run("medsam", dataset, limit, conditions or "box_correct,box_partial,box_decoy",
-         ["--repo-root", "/opt/MedSAM", "--checkpoint", f"{W}/medsam/medsam_vit_b.pth"])
+         ["--repo-root", "/opt/MedSAM", "--checkpoint", f"{W}/medsam/medsam_vit_b.pth"], suite=suite)
 
 
-@app.function(image=biomedparse_image, **RUN)
-def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
     _run("biomedparse", dataset, limit, conditions or "correct,para1,para2,wrong,open",
-         ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"])
+         ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"], suite=suite)
+
+
+if WITH_BIOMEDPARSE:
+    run_biomedparse = app.function(image=biomedparse_image, **RUN)(run_biomedparse)
 
 
 @app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
-def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = ""):
+def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = "", extra: str = ""):
+    # extra: more run_inference.py flags, e.g. "--mask-threshold 0.5 --out results/probe/t05"
+    # (a later --out overrides the default one).
     _run("medplib", dataset, limit, conditions,
          ["--repo-root", "/opt/medplib", "--model-path", f"{W}/medplib",
           "--vision-tower", f"{W}/clip-vit-large-patch14-336",
-          "--sam-med2d-ckpt", f"{W}/sam-med2d/sam-med2d_b.pth"])
+          "--sam-med2d-ckpt", f"{W}/sam-med2d/sam-med2d_b.pth", *extra.split()], suite=suite)
 
 
 @app.local_entrypoint()
-def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""):
+def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = "",
+         extra: str = ""):
     fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib,
           "medsam": run_medsam, "biomedparse": run_biomedparse}[model]
-    fn.remote(dataset, limit, conditions)
+    if model == "biomedparse" and not WITH_BIOMEDPARSE:
+        raise SystemExit("BiomedParse needs MODAL_BIOMEDPARSE=1 (its Python 3.9 image may not build on Modal)")
+    if suite and not conditions:  # same defaults as scripts/run_text_suite_busi.sh
+        conditions = "correct,para1,para2,wrong,open"
+        if model == "medsam3":
+            conditions += ",joint_box_correct,joint_box_decoy,joint_box_normal"
+    if extra and model != "medplib":
+        raise SystemExit("--extra is only wired up for medplib")
+    fn.remote(dataset, limit, conditions, suite, *([extra] if extra else []))

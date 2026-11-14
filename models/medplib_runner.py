@@ -29,6 +29,9 @@ ASSISTANT_COLON = 29901  # token id of ":" in "ASSISTANT:"; vqa_infer.py cuts th
 class MedPLIBRunner(Runner):
     name = "medplib"
     native_template = "Please segment the {target} in this image."
+    # Text-suite phrases such as "tumor in this breast ultrasound image" already locate the
+    # target, so the shared-phrase wrapper omits the trailing "in this image".
+    phrase_template = "Please segment the {target}."
 
     def __init__(self, model_path: str, vision_tower: str, sam_med2d_ckpt: str,
                  repo_root: str | None = None, mask_threshold: float = 0.1, **_):
@@ -95,6 +98,26 @@ class MedPLIBRunner(Runner):
         )
         self.dataset = LazySupervisedDataset(str(empty_json), tok, data_args, args.sam_img_size)
         self.model, self.tok = model, tok
+        self._patch_seg_token_mask()
+
+    def _patch_seg_token_mask(self) -> None:
+        """Work around an off-by-one in MedPLIB's evaluate() (upstream commit 5ab54bc, 2026-07).
+
+        evaluate() concatenates generate()'s hidden states, which cover every output token except
+        the last one (that token is never fed back in), but builds the SEG mask from all
+        output_ids, so the mask is one entry longer and indexing raises IndexError. The mask's
+        last entry is always False (build_seg_token_mask marks position i when token i+1 is SEG),
+        so dropping it reproduces LISA's original indexing exactly. Only evaluate() calls it
+        with generated ids; training forward() is unaffected because inference never runs it.
+        """
+        original = self.model.build_seg_token_mask
+
+        def trimmed(input_ids, *args, **kwargs):
+            mask = original(input_ids, *args, **kwargs)
+            assert not mask[:, -1].any(), "unexpected SEG mark on the last position"
+            return mask[:, :-1]
+
+        self.model.build_seg_token_mask = trimmed
 
     def set_image(self, image: np.ndarray, path: str) -> None:
         # The collator takes the output size from the answer's mask, so it gets a blank

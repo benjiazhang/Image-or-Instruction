@@ -15,12 +15,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def portable(path: str | Path) -> str:
-    """Store paths relative to the repository when possible, absolute otherwise."""
-    path = Path(path).resolve()
-    try:
-        return path.relative_to(ROOT).as_posix()
-    except ValueError:
-        return str(path)
+    """Store paths relative to the repository when possible, absolute otherwise.
+
+    The unresolved path is tried first: on Modal, results/ is a symlink into the Volume, and
+    resolving it would turn results/... into an absolute /__modal/volumes/... path.
+    """
+    path = Path(path)
+    for candidate in (Path.cwd() / path if not path.is_absolute() else path, path.resolve()):
+        try:
+            return candidate.relative_to(ROOT).as_posix()
+        except ValueError:
+            pass
+    return str(path.resolve())
 
 
 def resolve(path: str | Path) -> Path:

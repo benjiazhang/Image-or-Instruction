@@ -76,7 +76,10 @@ def per_prediction(manifest: list[dict], prompts: dict, results: Path, models: l
     df["size_stratum"] = size_strata(df)
     # Proposal's rigor rule: wrong-prompt behaviour counts only where the correct prompt worked.
     lesion = df.has_lesion.astype(bool)
-    baseline = np.where(df.condition.str.startswith("box_"), "box_correct", "correct")
+    # Each prompt family has its own clean baseline: text -> correct, box -> box_correct,
+    # joint box + text -> joint_box_correct.
+    baseline = np.select([df.condition.str.startswith("box_"), df.condition.str.startswith("joint_")],
+                         ["box_correct", "joint_box_correct"], "correct")
     ok = df[((df.condition == baseline) & lesion & ~df.fail)][["model", "sample_id", "condition"]]
     # Stress conditions are often run in a separate, resumable results directory.
     # In that case, import the immutable clean baseline rather than incorrectly

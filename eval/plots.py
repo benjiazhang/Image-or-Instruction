@@ -52,6 +52,12 @@ def condition_label(condition: str) -> str:
     }
     if condition in partial_labels:
         return partial_labels[condition]
+    if condition == "joint_box_correct":
+        return "Correct box + correct text"
+    if condition.startswith("joint_box_decoy_"):
+        return f"Decoy box {int(condition.rsplit('_', 1)[-1])} + correct text"
+    if condition.startswith("joint_box_normal_"):
+        return f"Normal-image box {int(condition.rsplit('_', 1)[-1])} + correct text"
     if condition.startswith("box_decoy_"):
         return f"Decoy healthy-tissue box {int(condition.rsplit('_', 1)[-1])}"
     if condition.startswith("box_normal_"):
@@ -209,11 +215,15 @@ def main():
 
     if args.manifest:
         rows = {r["sample_id"]: r for m in args.manifest for r in read_manifest(m)}
-        conds = [c for c in ["correct", "para1", "wrong", "open", "box_correct", "box_expanded_10",
+        conds = [c for c in ["correct", "para1", "para2", "wrong", "open", "box_correct", "box_expanded_10",
                              "box_partial_left", "box_partial_right", "box_partial_top", "box_partial_bottom",
                              "box_partial", "box_decoy",
                              "box_decoy_01", "box_decoy_02", "box_decoy_03", "box_decoy_04",
-                             "box_normal_01", "box_normal_02", "box_normal_03", "box_normal_04"]
+                             "box_normal_01", "box_normal_02", "box_normal_03", "box_normal_04",
+                             "joint_box_correct", "joint_box_decoy_01", "joint_box_decoy_02",
+                             "joint_box_decoy_03", "joint_box_decoy_04",
+                             "joint_box_normal_01", "joint_box_normal_02", "joint_box_normal_03",
+                             "joint_box_normal_04"]
                  if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index

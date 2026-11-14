@@ -11,7 +11,7 @@ A_MIN = 0.005        # predicted area above this fraction of the image = "halluc
 BFR_FILLED = 0.5     # Box-Fill Ratio above this on a decoy box = "filled healthy tissue"
 
 # Conditions whose instruction names the true target (on a lesion image).
-TRUE_INSTRUCTION = {"correct", "para1", "para2", "open", "box_correct", "box_expanded_10"}
+TRUE_INSTRUCTION = {"correct", "para1", "para2", "open", "box_correct", "box_expanded_10", "joint_box_correct"}
 WRONG_INSTRUCTION = {"wrong", "box_decoy", "box_partial"}
 
 
@@ -20,11 +20,16 @@ def is_partial_condition(condition: str) -> bool:
 
 
 def is_decoy_condition(condition: str) -> bool:
-    return condition == "box_decoy" or condition.startswith("box_decoy_")
+    """Healthy-tissue box, alone (box_decoy_*) or with the correct text (joint_box_decoy_*)."""
+    return condition == "box_decoy" or condition.startswith(("box_decoy_", "joint_box_decoy_"))
 
 
 def is_normal_box_condition(condition: str) -> bool:
-    return condition.startswith("box_normal_")
+    return condition.startswith(("box_normal_", "joint_box_normal_"))
+
+
+def is_joint_condition(condition: str) -> bool:
+    return condition.startswith("joint_")
 
 
 def is_true_instruction(condition: str) -> bool:

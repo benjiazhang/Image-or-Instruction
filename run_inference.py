@@ -45,8 +45,12 @@ def record_run_metadata(path: Path, args, runner, conditions: set[str], prompt_c
         "prompts_sha256": file_hash(args.prompts),
         "supports_text": runner.supports_text,
         "supports_box": runner.supports_box,
+        # How a multi-candidate model (Medical SAM3) turns candidates into one mask; None otherwise.
+        "mask_selection": getattr(runner, "mask_selection", None),
     }
     metadata = json.loads(path.read_text()) if path.exists() else {**invariant, "invocations": []}
+    # Metadata written before mask_selection was recorded used the runner's legacy rule.
+    metadata.setdefault("mask_selection", getattr(runner, "legacy_mask_selection", None))
     if {key: metadata.get(key) for key in invariant} != invariant:
         raise RuntimeError(f"existing run metadata does not match current inputs: {path}")
     metadata["invocations"].append({
@@ -58,6 +62,7 @@ def record_run_metadata(path: Path, args, runner, conditions: set[str], prompt_c
         "checkpoint": args.checkpoint,
         "model_path": args.model_path,
         "repo_root": args.repo_root,
+        "mask_threshold": args.mask_threshold,
     })
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
@@ -72,7 +77,8 @@ def main():
     ap.add_argument("--prompts", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--conditions", default=",".join(TEXT_CONDITIONS),
-                    help="comma list; add box_correct,box_decoy for box-capable models")
+                    help="comma list of conditions or families (box_decoy = box_decoy_01..04); "
+                         "add box_* / joint_* for box- and joint-capable models")
     ap.add_argument("--limit", type=int, default=None, help="first N images only (smoke test)")
     # model-specific paths (see envs/*.sh for where these come from)
     ap.add_argument("--model-path")
@@ -80,11 +86,15 @@ def main():
     ap.add_argument("--sam-med2d-ckpt")
     ap.add_argument("--checkpoint")
     ap.add_argument("--repo-root")
+    ap.add_argument("--mask-threshold", type=float, help="MedPLIB sigmoid threshold (default 0.1, as vqa_infer.py)")
+    ap.add_argument("--mask-selection", choices=["top1", "union"],
+                    help="Medical SAM3: keep the top-scoring candidate (default) or merge all above threshold")
     args = ap.parse_args()
 
     kwargs = {k: v for k, v in {
         "model_path": args.model_path, "vision_tower": args.vision_tower,
         "sam_med2d_ckpt": args.sam_med2d_ckpt, "checkpoint": args.checkpoint, "repo_root": args.repo_root,
+        "mask_threshold": args.mask_threshold, "mask_selection": args.mask_selection,
     }.items() if v is not None}
     runner = get_runner(args.model, **kwargs)
 
@@ -97,9 +107,14 @@ def main():
     done = {r["prompt_id"] for r in previous if not r["error"]}
 
     conditions = set(args.conditions.split(","))
+
+    def wanted(condition: str) -> bool:
+        # Exact name, or a family prefix: "box_decoy" selects box_decoy_01..04.
+        return condition in conditions or any(condition.startswith(c + "_") for c in conditions)
+
     by_sample = defaultdict(list)
     for p in read_jsonl(args.prompts):
-        if p["condition"] in conditions and p["prompt_id"] not in done:
+        if wanted(p["condition"]) and p["prompt_id"] not in done:
             if not runner.supports_prompt(p):
                 continue
             by_sample[p["sample_id"]].append(p)
