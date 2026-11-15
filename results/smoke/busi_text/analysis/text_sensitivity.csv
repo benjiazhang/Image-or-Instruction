@@ -1,0 +1,15 @@
+model,sample_id,dataset,tsi
+biomedparse,busi_benign_001,busi,0.0013805798435342354
+biomedparse,busi_benign_002,busi,0.002109704641350185
+biomedparse,busi_benign_003,busi,0.0007166403898524187
+biomedparse,busi_benign_005,busi,0.0007356186552891497
+biomedparse,busi_benign_006,busi,0.00039251602773782146
+biomedparse,busi_benign_007,busi,0.00191791331031832
+biomedparse,busi_benign_008,busi,0.0007815116668526967
+biomedparse,busi_malignant_001,busi,0.004225962580365561
+biomedparse,busi_malignant_002,busi,0.002134858113085003
+biomedparse,busi_malignant_003,busi,0.002776675922253058
+biomedparse,busi_malignant_004,busi,0.00262361251261356
+biomedparse,busi_malignant_005,busi,0.006724076914002564
+biomedparse,busi_malignant_006,busi,0.007079181961195613
+biomedparse,busi_malignant_007,busi,0.007925072046109483

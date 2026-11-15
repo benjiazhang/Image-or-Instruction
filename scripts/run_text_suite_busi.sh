@@ -5,6 +5,7 @@
 #   bash scripts/run_text_suite_busi.sh unibiomed        # all 763 images      -> results/busi_text
 #   bash scripts/run_text_suite_busi.sh medsam3          # text suite + joint box+text suite
 #   bash scripts/run_text_suite_busi.sh medplib
+#   bash scripts/run_text_suite_busi.sh biomedparse 20 # GPU smoke test
 #
 # Conditions (prompts/busi_text_v2.jsonl, from prompts/make_text_prompts.py):
 #   text, all models:     correct, para1, para2, wrong, open      (763 single-lesion/normal images; normal images = normal_target)
@@ -15,7 +16,7 @@
 # PYTHON, WEIGHTS, THIRD_PARTY. Resumable: completed prompt IDs are skipped.
 set -euo pipefail
 
-model="${1:?usage: run_text_suite_busi.sh unibiomed|medplib|medsam3 [limit]}"
+model="${1:?usage: run_text_suite_busi.sh unibiomed|medplib|medsam3|biomedparse [limit]}"
 limit="${2:-}"
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_bin="${PYTHON:-$HOME/envs/$model/bin/python}"
@@ -40,6 +41,10 @@ case "$model" in
   medsam3)
     conditions="${CONDITIONS:-$text_conditions,$joint_conditions}"
     model_args=(--repo-root "$third_party/Medical-SAM3" --checkpoint "$weights/medsam3/checkpoint_2D.pt") ;;
+  biomedparse)
+    # BiomedParse v1 is text-only: do not include box or joint rows.
+    conditions="${CONDITIONS:-$text_conditions}"
+    model_args=(--repo-root "$third_party/BiomedParse" --checkpoint "$weights/biomedparse/biomedparse_v1.pt") ;;
   *) echo "unknown text-panel model: $model" >&2; exit 1 ;;
 esac
 

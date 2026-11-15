@@ -4,7 +4,7 @@ Two VMs, one per GPU class, sharing one Cloud Storage bucket for code, data and 
 
 | VM | Machine | GPU | Models |
 |---|---|---|---|
-| `ioi-l4` | `g2-standard-8` | 1× L4 24 GB | UniBiomed, Medical SAM3 (also MedSAM) |
+| `ioi-l4` | `g2-standard-8` | 1× L4 24 GB | BiomedParse v1, UniBiomed, Medical SAM3 (also MedSAM) |
 | `ioi-a100` | `a2-highgpu-1g` | 1× A100 40 GB | MedPLIB-7b-2e (~24 GB bf16 weights + activations) |
 
 Each model has its own Python env on the VM (`~/envs/<model>`) with the same pins as
@@ -33,7 +33,7 @@ upgraded to a paid billing account (the credits still apply after upgrading).
 ```bash
 bash gcp/create_vm.sh l4          # creates bucket + VM (Deep Learning VM image, NVIDIA driver preinstalled)
 bash gcp/push.sh                  # code + data/raw, data/processed, data/manifests -> bucket
-bash gcp/setup_vm.sh l4           # envs + weights for unibiomed, medsam3 (~25 min first time)
+bash gcp/setup_vm.sh l4 biomedparse # BiomedParse v1 env + weights (~25 min first time)
 
 bash gcp/create_vm.sh a100
 bash gcp/setup_vm.sh a100         # env + weights for medplib (~28 GB of weights)
@@ -48,12 +48,18 @@ bash gcp/run.sh unibiomed 20      # background job on ioi-l4; safe to close the 
 bash gcp/logs.sh unibiomed        # tail log + GPU use
 bash gcp/pull.sh smoke            # -> results/smoke/busi_text
 bash scripts/analyze_text_suite_busi.sh smoke
+
+# BiomedParse uses the same frozen text prompts, but no box/joint prompts.
+bash gcp/run.sh biomedparse 20
+bash gcp/logs.sh biomedparse
+bash gcp/pull.sh smoke && bash scripts/analyze_text_suite_busi.sh smoke
 ```
 
 Then the full runs (763 single-lesion images each; resumable, so rerun the same command after a preemption or crash):
 
 ```bash
 bash gcp/run.sh unibiomed
+bash gcp/run.sh biomedparse        # text suite only
 bash gcp/run.sh medsam3           # text suite + joint box+text suite
 bash gcp/run.sh medplib           # on ioi-a100
 bash gcp/pull.sh && bash scripts/analyze_text_suite_busi.sh

@@ -15,6 +15,7 @@ sub=$([[ -n "$limit" ]] && echo results/smoke/busi_text || echo results/busi_tex
 
 bash "$GCP_DIR/push.sh" >/dev/null
 "${GCZ[@]}" instances start "$vm" --zone "$GCP_ZONE" >/dev/null 2>&1 || true
+wait_for_ssh "$vm"
 ssh_vm "$vm" "
   gcloud storage rsync $GCP_BUCKET/code ~/project --recursive --quiet &&
   mkdir -p ~/logs ~/project/$sub &&

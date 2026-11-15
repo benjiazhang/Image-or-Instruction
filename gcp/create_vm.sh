@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Create (once) the GPU VM for a model class:  bash gcp/create_vm.sh l4   |   bash gcp/create_vm.sh a100
+# Create (once) a GPU VM: bash gcp/create_vm.sh l4 | t4 | a100
 # Also enables the Compute and Storage APIs and creates the bucket on first use.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-class="${1:?usage: gcp/create_vm.sh l4|a100}"
+class="${1:?usage: gcp/create_vm.sh l4|t4|a100}"
 case "$class" in
   l4)   vm="$VM_L4";   machine="$VM_L4_MACHINE";   disk="${VM_DISK_GB_L4:-${VM_DISK_GB:-150}}" ;;
+  t4)   vm="$VM_T4";   machine="$VM_T4_MACHINE";   disk="${VM_DISK_GB_T4:-100}" ;;
   a100) vm="$VM_A100"; machine="$VM_A100_MACHINE"; disk="${VM_DISK_GB_A100:-${VM_DISK_GB:-120}}" ;;
-  *) echo "usage: gcp/create_vm.sh l4|a100" >&2; exit 1 ;;
+  *) echo "usage: gcp/create_vm.sh l4|t4|a100" >&2; exit 1 ;;
 esac
 
 "${GC[@]}" services enable compute.googleapis.com storage.googleapis.com
@@ -31,13 +32,16 @@ fi
 spot=()
 [[ "${VM_SPOT:-0}" == "1" ]] && spot=(--provisioning-model=SPOT --instance-termination-action=STOP)
 
-# g2 (L4) and a2 (A100) machine types carry their GPU; no --accelerator flag is needed.
+accelerator=()
+[[ "$class" == "t4" ]] && accelerator=(--accelerator type=nvidia-tesla-t4,count=1)
+
+# g2 (L4) and a2 (A100) carry their GPUs. N1 needs an explicit T4 attachment.
 "${GCZ[@]}" instances create "$vm" \
   --zone "$GCP_ZONE" --machine-type "$machine" \
   --image-project "$VM_IMAGE_PROJECT" --image-family "$VM_IMAGE_FAMILY" \
   --boot-disk-size "${disk}GB" --boot-disk-type pd-balanced \
   --maintenance-policy TERMINATE --scopes cloud-platform \
-  --metadata install-nvidia-driver=True ${spot[@]+"${spot[@]}"}
+  --metadata install-nvidia-driver=True ${accelerator[@]+"${accelerator[@]}"} ${spot[@]+"${spot[@]}"}
 
 echo
 echo "Created $vm. It is RUNNING and billing now."
