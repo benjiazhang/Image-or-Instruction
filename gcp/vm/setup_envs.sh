@@ -2,7 +2,7 @@
 # Runs ON THE VM. One isolated Python env per model (their torch/transformers pins conflict),
 # with the same package pins as the per-model images in modal_app.py.
 #
-#   bash gcp/vm/setup_envs.sh unibiomed,medsam3      # on the L4 VM
+#   bash gcp/vm/setup_envs.sh unibiomed,medsam3,biomedparse  # on the L4 VM
 #   bash gcp/vm/setup_envs.sh medplib                # on the A100 VM
 #
 # Layout:  ~/envs/<model>   ~/third_party/<repo>   ~/weights/<model>   ~/project (code + data)
@@ -19,8 +19,9 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader \
 command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; }
 export PATH="$HOME/.local/bin:$PATH"
 
-new_env() {  # new_env <model>: Python 3.10 venv with pip, as in the Modal images
-  [[ -x "$ENVS/$1/bin/python" ]] || uv venv --seed --python 3.10 "$ENVS/$1"
+new_env() {  # new_env <model> [python_version]: isolated venv with pip
+  local model="$1" python_version="${2:-3.10}"
+  [[ -x "$ENVS/$model/bin/python" ]] || uv venv --seed --python "$python_version" "$ENVS/$model"
   "$ENVS/$1/bin/python" -m pip install -q --upgrade pip
   echo "$ENVS/$1/bin/python"
 }
@@ -48,6 +49,18 @@ for model in ${models//,/ }; do
       "$py" -m pip install -q -e "$TP/Medical-SAM3[train]"
       "$py" -m pip install -q einops pycocotools scikit-learn psutil "huggingface_hub[hf_transfer]" "${ANALYSIS_DEPS[@]}"
       echo "Medical-SAM3 commit: $(git -C "$TP/Medical-SAM3" rev-parse --short HEAD)"
+      ;;
+    biomedparse)
+      # v1's released 2-D inference code and checkpoint require Python 3.9.
+      py=$(new_env biomedparse 3.9)
+      clone https://github.com/microsoft/BiomedParse "$TP/BiomedParse" d8454dee5f9a3604d40eebca1cc35aa2285f20ee
+      "$py" -m pip install -q torch==2.4.0 torchvision==0.19.0 --index-url https://download.pytorch.org/whl/cu124
+      # detectron2's build metadata imports torch; disabling build isolation lets it
+      # see the CUDA torch wheel installed immediately above.
+      "$py" -m pip install -q --no-build-isolation -r "$TP/BiomedParse/assets/requirements/requirements.txt"
+      "$py" -m pip install -q git+https://github.com/cocodataset/panopticapi.git
+      "$py" -m pip install -q numpy==1.26.4 matplotlib pandas pillow "huggingface_hub[hf_transfer]"
+      echo "BiomedParse inference commit: $(git -C "$TP/BiomedParse" rev-parse --short HEAD)"
       ;;
     medplib)
       py=$(new_env medplib)

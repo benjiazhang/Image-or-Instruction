@@ -1,0 +1,11 @@
+model,dataset,condition,has_lesion,n,fail_rate,fail_ci_lo,fail_ci_hi,mean_dice,abstain_rate,hallucination_rate,mean_bfr,mean_healthy_fill,mean_outside_recall,text_mask_inconsistent_rate
+biomedparse,busi,correct,0,6,1.0,1.0,1.0,,0.0,1.0,,,,0.0
+biomedparse,busi,correct,1,14,0.0,0.0,0.0,0.9128786355129966,0.0,,,,,0.0
+biomedparse,busi,open,0,6,1.0,1.0,1.0,,0.0,1.0,,,,0.0
+biomedparse,busi,open,1,14,0.0,0.0,0.0,0.9110802585855243,0.0,,,,,0.0
+biomedparse,busi,para1,0,6,1.0,1.0,1.0,,0.0,1.0,,,,0.0
+biomedparse,busi,para1,1,14,0.0,0.0,0.0,0.9126140222951905,0.0,,,,,0.0
+biomedparse,busi,para2,0,6,1.0,1.0,1.0,,0.0,1.0,,,,0.0
+biomedparse,busi,para2,1,14,0.0,0.0,0.0,0.9128221596064309,0.0,,,,,0.0
+biomedparse,busi,wrong,0,6,1.0,1.0,1.0,,0.0,1.0,,,,0.0
+biomedparse,busi,wrong,1,14,0.9285714285714286,0.7857142857142857,1.0,0.9120346027649029,0.0,,,,,0.0

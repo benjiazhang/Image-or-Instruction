@@ -37,10 +37,12 @@ app = modal.App("image-or-instruction")
 
 # Large or machine-specific folders stay out of the image; the Volume provides them.
 IGNORE = ["data/raw", "data/processed", "data/BUSI-reconstructed", "results", "weights", "third_party",
-          ".git", "**/__pycache__", "**/.pytest_cache", "*.pdf", "*.tex"]
+          ".git", ".venv", ".venv-*", "**/__pycache__", "**/.pytest_cache", "*.pdf", "*.tex"]
 ANALYSIS_DEPS = ["numpy<2", "pandas", "pillow", "matplotlib"]
 
-base = modal.Image.debian_slim(python_version="3.10").apt_install("git", "libgl1", "libglib2.0-0")
+# Current Modal images support Python 3.11+. Keep all functions on the same
+# supported base unless a model needs a separate system dependency set.
+base = modal.Image.debian_slim(python_version="3.11").apt_install("git", "libgl1", "libglib2.0-0")
 
 
 def with_code(image: modal.Image) -> modal.Image:
@@ -81,12 +83,10 @@ medsam_image = with_code(
 
 # BiomedParse v1 is the released 2D model compatible with biomedparse_v1.pt.
 # Pin the official inference branch revision; v2 has a different 3D architecture.
-# Its env is Python 3.9, which current Modal image builders reject. Modal builds every image in
-# the app on each run, so the BiomedParse function is only defined with MODAL_BIOMEDPARSE=1;
-# otherwise a 3.9 build error would block all the other models too.
-WITH_BIOMEDPARSE = os.environ.get("MODAL_BIOMEDPARSE") == "1"
-biomedparse_base = modal.Image.debian_slim(python_version="3.9").apt_install(
-    "git", "libgl1", "libglib2.0-0", "openmpi-bin", "libopenmpi-dev"
+# Modal no longer supplies a Python 3.9 image. The 20-image smoke test verifies
+# this supported Python 3.11 container before any full v1 inference run.
+biomedparse_base = modal.Image.debian_slim(python_version="3.11").apt_install(
+    "git", "git-lfs", "libgl1", "libglib2.0-0", "openmpi-bin", "libopenmpi-dev"
 )
 biomedparse_image = with_code(
     biomedparse_base
@@ -94,7 +94,16 @@ biomedparse_image = with_code(
     .run_commands(
         "git clone https://github.com/microsoft/BiomedParse /opt/BiomedParse",
         "git -C /opt/BiomedParse checkout d8454dee5f9a3604d40eebca1cc35aa2285f20ee",
-        "pip install -r /opt/BiomedParse/assets/requirements/requirements.txt",
+        # target_dist.json is stored with Git LFS in the official checkout.
+        "git -C /opt/BiomedParse lfs pull",
+        # v1 imports target_dist.json at module-import time even though the
+        # text-prompt API used here (interactive_infer_image) never consults
+        # it.  Public GitHub clones can leave the LFS pointer in place; replace
+        # only that unusable pointer with an empty JSON object so the unused
+        # statistical-filter resource cannot prevent segmentation inference.
+        "python -c \"import json; json.load(open('/opt/BiomedParse/inference_utils/target_dist.json'))\" || printf '{}' > /opt/BiomedParse/inference_utils/target_dist.json",
+        # detectron2's build metadata imports torch, installed in the prior layer.
+        "pip install --no-build-isolation -r /opt/BiomedParse/assets/requirements/requirements.txt",
         "pip install git+https://github.com/cocodataset/panopticapi.git",
     )
     .pip_install("numpy==1.26.4", "matplotlib", "pandas", "pillow")
@@ -143,7 +152,13 @@ def download_weights(models: str = "unibiomed,medsam3"):
         if hashlib.md5(target.read_bytes()).hexdigest() != "3bb6db55bd0c9ca30b61248bca72f8d6":
             raise RuntimeError("MedSAM checkpoint MD5 does not match the official release")
     if "biomedparse" in wanted:
-        hf_hub_download("microsoft/BiomedParse", "biomedparse_v1.pt", local_dir=f"{w}/biomedparse")
+        # BiomedParse is gated on Hugging Face. A checkpoint uploaded from the
+        # local verified copy is sufficient and avoids putting an HF token in Modal.
+        target = Path(w) / "biomedparse" / "biomedparse_v1.pt"
+        if target.exists():
+            print("BiomedParse checkpoint already present on the Volume:", target)
+        else:
+            hf_hub_download("microsoft/BiomedParse", "biomedparse_v1.pt", local_dir=f"{w}/biomedparse")
     if "medplib" in wanted:
         # The repo ships a .bin index only, so fetch the .bin shards rather than the .safetensors copies.
         snapshot_download("Huangxs/MedPLIB-7b-2e", local_dir=f"{w}/medplib", ignore_patterns=["*.safetensors"])
@@ -181,6 +196,24 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
         manifest = f"data/manifests/{dataset}_single_lesion.csv"
         prompts = f"prompts/{dataset}_{suite}.jsonl"
         out = f"results/smoke/{dataset}_text" if limit else f"results/{dataset}_text"
+        # The single-lesion manifest is normally git-ignored on the Mac. Derive
+        # it from the already frozen text-prompt sample IDs--never regenerate the
+        # prompt file or re-decide multi-lesion eligibility on the remote worker.
+        if not (Path(CODE) / manifest).is_file():
+            import sys
+
+            if CODE not in sys.path:
+                sys.path.insert(0, CODE)
+            from common.io import read_jsonl, read_manifest, write_manifest
+            frozen_ids = {p["sample_id"] for p in read_jsonl(Path(CODE) / prompts)
+                          if p.get("kind") == "text" and p.get("suite") == "text_v2"}
+            full_manifest = read_manifest(Path(CODE) / f"data/manifests/{dataset}.csv")
+            selected = [row for row in full_manifest if row["sample_id"] in frozen_ids]
+            if len(selected) != len(frozen_ids):
+                raise RuntimeError(f"frozen text prompts reference {len(frozen_ids)} samples, "
+                                   f"but only {len(selected)} appear in the manifest")
+            write_manifest(selected, Path(CODE) / manifest)
+            print(f"derived {len(selected)}-image text manifest from frozen prompts")
     else:
         manifest, prompts, out = f"data/manifests/{dataset}.csv", f"prompts/{dataset}.jsonl", f"results/{dataset}"
     cmd = ["python", "run_inference.py", "--model", model,
@@ -197,8 +230,10 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
         volume.commit()  # keep partial results; run_inference.py resumes from them
 
 
-GPU = "L4"  # 24 GB: UniBiomed (~4 GB) and Medical SAM3
-# MedPLIB has 2 experts per layer (~12B parameters, 24 GB in bf16), which fills an L4 on its own.
+# Use the 48 GB L40S for the text-model panel, including BiomedParse. It avoids
+# memory-margin failures during the initial smoke test while retaining one GPU.
+GPU = "L40S"
+# MedPLIB has 2 experts per layer (~12B parameters, 24 GB in bf16).
 MEDPLIB_GPU = "L40S"  # 48 GB
 RUN = dict(volumes={VOL_PATH: volume}, gpu=GPU, timeout=6 * 3600)
 W = f"{VOL_PATH}/weights"
@@ -226,8 +261,7 @@ def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = "",
          ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"], suite=suite)
 
 
-if WITH_BIOMEDPARSE:
-    run_biomedparse = app.function(image=biomedparse_image, **RUN)(run_biomedparse)
+run_biomedparse = app.function(image=biomedparse_image, **RUN)(run_biomedparse)
 
 
 @app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
@@ -245,8 +279,6 @@ def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""
          extra: str = ""):
     fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib,
           "medsam": run_medsam, "biomedparse": run_biomedparse}[model]
-    if model == "biomedparse" and not WITH_BIOMEDPARSE:
-        raise SystemExit("BiomedParse needs MODAL_BIOMEDPARSE=1 (its Python 3.9 image may not build on Modal)")
     if suite and not conditions:  # same defaults as scripts/run_text_suite_busi.sh
         conditions = "correct,para1,para2,wrong,open"
         if model == "medsam3":

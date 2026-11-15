@@ -1,6 +1,6 @@
 """Download one model's public checkpoints (same sources and checks as modal_app.download_weights).
 
-    python gcp/vm/download_weights.py <unibiomed|medsam3|medplib|medsam> ~/weights
+    python gcp/vm/download_weights.py <unibiomed|medsam3|medplib|medsam|biomedparse> ~/weights
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ def main(model: str, w: Path) -> None:
         snapshot_download("Luffy503/UniBiomed", local_dir=w / "unibiomed", ignore_patterns=["__pycache__/*"])
     elif model == "medsam3":
         hf_hub_download("ChongCong/Medical-SAM3", "checkpoint_2D.pt", local_dir=w / "medsam3")  # ~10 GB
+    elif model == "biomedparse":
+        hf_hub_download("microsoft/BiomedParse", "biomedparse_v1.pt", local_dir=w / "biomedparse")
     elif model == "medplib":
         # The repo ships a .bin index only, so fetch the .bin shards, not the .safetensors copies.
         snapshot_download("Huangxs/MedPLIB-7b-2e", local_dir=w / "medplib", ignore_patterns=["*.safetensors"])

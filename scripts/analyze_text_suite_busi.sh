@@ -16,6 +16,13 @@ prompts="$root_dir/prompts/busi_text_v2.jsonl"
 if [[ "${1:-}" == "smoke" ]]; then result_dir="$root_dir/results/smoke/busi_text"; else result_dir="$root_dir/results/busi_text"; fi
 export MPLCONFIGDIR="$result_dir/.matplotlib"
 
+# The text-suite manifest is generated from the frozen text-prompt IDs rather
+# than committed. This ensures local analysis uses exactly the same sample set
+# that a remote worker used for inference.
+if [[ ! -f "$manifest" ]]; then
+  "$python_bin" "$root_dir/scripts/derive_busi_text_manifest.py" --manifest "$manifest"
+fi
+
 # Every model folder with predictions, so a newly added model is picked up automatically.
 models=$(for p in "$result_dir"/*/predictions.jsonl; do
   [[ -s "$p" ]] && printf '%s,' "$(basename "$(dirname "$p")")"; done)

@@ -12,11 +12,13 @@ command -v gcloud >/dev/null || { echo "gcloud not found; see gcp/README.md (bre
 GC=(gcloud --project "$GCP_PROJECT")
 GCZ=(gcloud --project "$GCP_PROJECT" compute --quiet)
 
-# vm_for <model> -> VM name. MedPLIB needs the 40 GB A100; the rest fit on an L4.
+# vm_for <model> -> VM name. BiomedParse may use the temporary T4 fallback.
 vm_for() {
   case "$1" in
     medplib) echo "$VM_A100" ;;
-    unibiomed|medsam3|medsam|biomedparse|l4) echo "$VM_L4" ;;
+    biomedparse) echo "${VM_BIOMEDPARSE:-$VM_L4}" ;;
+    unibiomed|medsam3|medsam|l4) echo "$VM_L4" ;;
+    t4) echo "$VM_T4" ;;
     a100) echo "$VM_A100" ;;
     *) echo "unknown model or VM class: $1" >&2; return 1 ;;
   esac
@@ -26,4 +28,21 @@ vm_for() {
 ssh_vm() {
   local vm="$1"; shift
   "${GCZ[@]}" ssh "$vm" --zone "$GCP_ZONE" --command "bash -lc $(printf '%q' "$*")"
+}
+
+# A stopped GPU VM can report RUNNING before its network and SSH service are ready.
+# Wait quietly rather than failing setup/run on that short boot window.
+wait_for_ssh() {  # wait_for_ssh <vm> [attempts]
+  local vm="$1" attempts="${2:-24}" attempt
+  printf 'Waiting for SSH on %s' "$vm"
+  for ((attempt = 1; attempt <= attempts; attempt++)); do
+    if ssh_vm "$vm" 'true' >/dev/null 2>&1; then
+      printf '\n'
+      return 0
+    fi
+    printf '.'
+    sleep 10
+  done
+  printf '\nSSH was not ready after %s seconds. Check the VM network and retry.\n' "$((attempts * 10))" >&2
+  return 1
 }

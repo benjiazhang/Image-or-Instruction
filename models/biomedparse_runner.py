@@ -36,20 +36,28 @@ class BiomedParseRunner(Runner):
         root = Path(repo_root or os.environ["BIOMEDPARSE_ROOT"]).resolve()
         if not (root / "configs" / "biomedparse_inference.yaml").is_file():
             raise FileNotFoundError(f"not a BiomedParse v1 inference checkout: {root}")
-        sys.path.insert(0, str(root))
-        from inference_utils.inference import interactive_infer_image
-        from modeling import build_model
-        from modeling.BaseModel import BaseModel
-        from utilities.arguments import load_opt_from_config_files
-        from utilities.constants import BIOMED_CLASSES
-        from utilities.distributed import init_distributed
+        # The official inference module reads inference_utils/target_dist.json
+        # relative to its repository root at import time.
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(root)
+            sys.path.insert(0, str(root))
+            from inference_utils.inference import interactive_infer_image
+            from modeling import build_model
+            from modeling.BaseModel import BaseModel
+            from utilities.arguments import load_opt_from_config_files
+            from utilities.constants import BIOMED_CLASSES
+            from utilities.distributed import init_distributed
 
-        options = init_distributed(load_opt_from_config_files([str(root / "configs" / "biomedparse_inference.yaml")]))
-        self.model = BaseModel(options, build_model(options)).from_pretrained(checkpoint).eval().cuda()
+            options = init_distributed(load_opt_from_config_files([str(root / "configs" / "biomedparse_inference.yaml")]))
+            self.model = BaseModel(options, build_model(options)).from_pretrained(checkpoint).eval().cuda()
+        finally:
+            os.chdir(old_cwd)
         with torch.inference_mode():
             self.model.model.sem_seg_head.predictor.lang_encoder.get_text_embeddings(
                 BIOMED_CLASSES + ["background"], is_eval=True
             )
+        self.repo_root = root
         self.infer = interactive_infer_image
         self.threshold = threshold
 
@@ -67,7 +75,12 @@ class BiomedParseRunner(Runner):
         if prompt["kind"] != "text":
             raise ValueError("BiomedParse v1 supports text prompts only")
         instruction = self.instruction(prompt)
-        probability, predicted_labels = self.infer(self.model, self.image, [instruction])
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(self.repo_root)
+            probability, predicted_labels = self.infer(self.model, self.image, [instruction])
+        finally:
+            os.chdir(old_cwd)
         probability = np.asarray(probability).squeeze()
         if probability.ndim != 2:
             raise ValueError(f"unexpected BiomedParse mask shape: {probability.shape}")

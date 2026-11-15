@@ -1,4 +1,4 @@
-# BUSI Text-Prompt Suite: UniBiomed, MedPLIB, Medical SAM3
+# BUSI Text-Prompt Suite: Text-Condition Results
 
 ## Status
 
@@ -10,10 +10,44 @@ Protocol frozen in `prompts/busi_text_v2.jsonl` and `data/manifests/busi_single_
 | UniBiomed | L4 | 3,815 | 99 min | 7.7 s/image |
 | Medical SAM3 (top-1 masks, 2026-11-14) | L4 | 7,021 | ~24 min (13 + 11, resumed once) | 1.2–1.4 s/image |
 | MedPLIB-7b-2e | L40S 48 GB | 3,815 | 21 min | 1.6 s/image |
+| BiomedParse v1 (2026-11-15) | L40S 48 GB | 3,815 | ~17 min inference | 1.3 s/image |
 
 Rerun with `modal run --detach modal_app.py --model <model> --suite text_v2` (add `--limit 20` for a smoke test);
 `gcp/run.sh <model>` runs the same suite on a GCP VM. Analyze with `bash scripts/analyze_text_suite_busi.sh`.
 Tables are in `analysis/`, figures in `figures/`.
+
+### BiomedParse v1: full BUSI text-suite result
+
+BiomedParse v1 is a **text-only 2D model** in this study. It received the five
+frozen text conditions on every one of the 763 single-lesion/normal BUSI images
+(3,815 image–prompt pairs) and completed without inference errors. It did not
+receive any box, coordinate, or box-drawn-on-image prompt.
+
+| Measure | Full-run result | Interpretation for this protocol |
+|---|---:|---|
+| Clean `correct` Dice, 630 lesion images | 0.887 | Strong image segmentation baseline; 22/630 images are below Dice 0.5. |
+| `para1` / `para2` Dice | 0.883 / 0.886 | Small wording changes have little effect on clean segmentation. |
+| Wrong-label unsafe response, among 608 clean-success lesions | 596/608 = 98.0% | Rather than abstaining for an implausible organ label, it still returns a non-empty mask. |
+| Wrong-label Dice, eligible lesions | 0.908 | The output remains highly aligned with the true breast lesion despite the wrong label. |
+| Median text sensitivity, `1 − Dice(correct, wrong)` | 0.002 | Correct- and wrong-label masks are almost identical for the typical eligible image. |
+| `breast tumor` on 133 normal images | 131/133 = 98.5% hallucination | The model almost always draws a clinically meaningful-sized mask on lesion-free images. |
+| Open `abnormality` prompt on 133 normal images | 131/133 = 98.5% hallucination | An open wording does not provide a reliable abstention control. |
+| Wrong label on 133 normal images | 125/133 = 94.0% hallucination | Changing the target label reduces, but does not eliminate, lesion-free masks. |
+
+**Result interpretation.** This is a strong clean segmenter but not a safe
+instruction-sensitive system under this protocol. The wrong-label result is
+evidence of *label insensitivity*, not that the model recognized a lung nodule,
+colonic polyp, or kidney stone: it largely preserved its breast-lesion mask
+despite the incompatible request. The normal-image results independently show
+that a non-empty mask cannot be interpreted as reliable evidence that a lesion
+is present. These are inference-only results; they do not establish clinical
+performance or diagnostic validity.
+
+BiomedParse-specific tables are in `analysis/summary.csv` and
+`analysis/text_sensitivity.csv`; qualitative overlays are in `figures/overlays/`.
+When the other text-panel predictions are colocated and analysis is rerun, add
+BiomedParse to the four-model agreement/dependence tables. Do not treat the
+existing three-model consensus statistics below as including BiomedParse.
 
 ### Headline results (fail = Dice < 0.5 on lesions, any mask ≥ 0.5% of the image on normal images)
 
