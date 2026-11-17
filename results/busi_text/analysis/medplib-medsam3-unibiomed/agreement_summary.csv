@@ -1,0 +1,5 @@
+instruction,has_lesion,n_units,consensus_rate,n_consensus,AC_Err,AC_Err_ci_lo,AC_Err_ci_hi,UHR,agreement_auroc_mean
+true_instruction,True,2520,0.08095238095238096,204,0.0,0.0,0.0,,0.8790629068146755
+true_instruction,False,532,0.0,0,,,,0.39849624060150374,0.3700407997700064
+wrong_instruction,True,630,0.06825396825396825,43,1.0,1.0,1.0,,0.2669342027614895
+wrong_instruction,False,133,0.0,0,,,,0.3007518796992481,0.2840660022634917

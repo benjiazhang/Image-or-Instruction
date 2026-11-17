@@ -25,6 +25,7 @@ third_party/
 results/**
 !results/**/
 !results/**/README.md
+!results/**/analysis/**/*.csv
 !results/**/analysis/*.csv
 !results/**/figures/**/*.png
 # Prompt manifests are normally generated, but the exact BUSI protocol files are

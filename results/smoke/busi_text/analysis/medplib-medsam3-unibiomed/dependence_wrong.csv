@@ -1,0 +1,5 @@
+model_a,model_b,phi,lift,n_units
+unibiomed,unibiomed,1.0,,20
+unibiomed,medsam3,,1.0,20
+medsam3,unibiomed,,1.0,20
+medsam3,medsam3,1.0,,20
