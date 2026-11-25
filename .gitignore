@@ -7,6 +7,9 @@
 # Data and generated files
 data/*
 !data/.gitkeep
+!data/fetch_hyperkvasir_cecum_controls.py
+!data/manifests/
+!data/manifests/hyperkvasir_cecum_review.csv
 outputs/*
 !outputs/.gitkeep
 checkpoints/*
@@ -17,6 +20,9 @@ __pycache__/
 *.py[cod]
 data/*
 !data/prepare_manifest.py
+!data/fetch_hyperkvasir_cecum_controls.py
+!data/manifests/
+!data/manifests/hyperkvasir_cecum_review.csv
 weights/
 third_party/
 # Generated experiment outputs: retain only compact, report-ready artifacts.
