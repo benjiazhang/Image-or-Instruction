@@ -85,7 +85,13 @@ def main() -> None:
     fig.savefig(figure_dir / "paired_tight_vs_expanded_dice.png", dpi=160)
     plt.close(fig)
 
-    order = [s for s in ["benign", "malignant"] if s in set(paired.subtype)]
+    # BUSI has benign/malignant subtypes, whereas Kvasir has a single `polyp`
+    # subtype.  Use the familiar BUSI order when applicable, then retain every
+    # other observed subtype deterministically rather than producing an empty
+    # boxplot on another dataset.
+    observed = set(paired.subtype)
+    order = [s for s in ["benign", "malignant"] if s in observed]
+    order += sorted(observed - set(order))
     values = [paired.loc[paired.subtype == subtype, "dice_delta"] for subtype in order]
     fig, ax = plt.subplots(figsize=(5, 4))
     ax.boxplot(values, tick_labels=order, showfliers=True)
