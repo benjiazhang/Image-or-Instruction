@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.io import load_mask, load_rgb, portable, save_mask, write_manifest  # noqa: E402
@@ -92,7 +93,12 @@ def busi_reconstructed(root: Path):
 
 def kvasir(root: Path):
     for img in sorted((root / "images").glob("*.jpg")):
-        mask = load_mask(root / "masks" / img.name)
+        # Official Kvasir-SEG masks are JPEGs.  JPEG ringing creates tiny
+        # nonzero values (1--7) around otherwise black pixels, so the generic
+        # ``> 0`` loader would inflate the lesion.  The released masks encode
+        # foreground near 255 and background near 0; threshold at 127.
+        with Image.open(root / "masks" / img.name) as source:
+            mask = np.asarray(source.convert("L"), dtype=np.uint8) > 127
         yield _row("kvasir", f"kvasir_{img.stem}", img, mask, "polyp")
 
 

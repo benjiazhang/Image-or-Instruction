@@ -8,6 +8,8 @@
 data/*
 !data/.gitkeep
 !data/fetch_hyperkvasir_cecum_controls.py
+!data/fetch_kvasir_seg.py
+!data/build_kvasir_colonoscopy_manifest.py
 !data/manifests/
 !data/manifests/hyperkvasir_cecum_review.csv
 outputs/*
@@ -21,6 +23,8 @@ __pycache__/
 data/*
 !data/prepare_manifest.py
 !data/fetch_hyperkvasir_cecum_controls.py
+!data/fetch_kvasir_seg.py
+!data/build_kvasir_colonoscopy_manifest.py
 !data/manifests/
 !data/manifests/hyperkvasir_cecum_review.csv
 weights/
@@ -38,6 +42,7 @@ results/**
 # compact experimental inputs and should travel with the report artifacts.
 prompts/*.jsonl
 !prompts/busi*.jsonl
+!prompts/kvasir*.jsonl
 __pycache__/
 .pytest_cache/
 *.pyc
