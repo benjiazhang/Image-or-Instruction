@@ -62,7 +62,7 @@ How the text prompts are built (`make_text_prompts.py`):
 
 ### Results (report files only; masks and predictions stay out of git per `.gitignore`)
 
-`results/busi_text/README.md`, `results/busi_text/analysis/*.csv`, `results/busi_text/figures/**/*.png`
+`results/busi_text/README.md`, `results/busi_text/analysis/<model>/*.csv`, `results/busi_text/figures/<model>/**/*.png`
 
 ---
 
@@ -203,7 +203,8 @@ bash gcp/pull.sh smoke                   # results -> results/smoke/busi_text/yo
 bash scripts/analyze_text_suite_busi.sh smoke
 ```
 
-Check `results/smoke/busi_text/analysis/summary.csv` and a few overlays in `results/smoke/busi_text/figures/overlays/`:
+Check `results/smoke/busi_text/analysis/<models>/summary.csv` and a few overlays in `results/smoke/busi_text/figures/<models>/overlays/`
+(`<models>` = every model with predictions, alphabetical, joined with "-"):
 
 - no errors in `predictions.jsonl`
 - a sensible Dice for `correct`
@@ -217,7 +218,7 @@ bash gcp/pull.sh                         # -> results/busi_text/yourmodel
 bash scripts/analyze_text_suite_busi.sh  # every model folder with predictions is included
 ```
 
-`analysis/summary.csv` then has your model next to the others. The agreement and dependence tables are recomputed for the larger panel.
+`analysis/<models>/summary.csv` (all model names, alphabetical, joined with "-") then has your model next to the others. The agreement and dependence tables are recomputed for the larger panel.
 
 ### Step 7. Stop paying
 

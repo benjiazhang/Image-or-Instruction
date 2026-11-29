@@ -36,5 +36,15 @@ cd "$root_dir"
 "$python_bin" eval/plots.py --results "$result_dir" --models "$models" \
   --manifest "$manifest" --overlays 16
 
+# Medical SAM3 box + text (joint) results live in a sibling folder; analyze each model there on its own.
+box_dir="${result_dir}_box"
+for p in "$box_dir"/*/predictions.jsonl; do
+  [[ -s "$p" ]] || continue
+  m="$(basename "$(dirname "$p")")"
+  "$python_bin" eval/analyze.py --manifest "$manifest" --prompts "$prompts" --results "$box_dir" --models "$m"
+  "$python_bin" eval/plots.py --results "$box_dir" --models "$m" --manifest "$manifest" --overlays 16
+done
+
 echo
-echo "Summary: $result_dir/analysis/summary.csv"
+echo "Summary: $result_dir/analysis/<models>/summary.csv"
+echo "Box + text: $box_dir/analysis/<model>/summary.csv"

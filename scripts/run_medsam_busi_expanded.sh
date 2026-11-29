@@ -46,11 +46,11 @@ fi
   --overlays 24
 
 "$python_bin" eval/compare_box_conditions.py \
-  --tight "$root_dir/results/busi/analysis/per_prediction.csv" \
-  --comparison "$result_dir/analysis/per_prediction.csv" \
+  --tight "$root_dir/results/busi/analysis/medsam/per_prediction.csv" \
+  --comparison "$result_dir/analysis/medsam/per_prediction.csv" \
   --comparison-label "Expanded box +10%" \
-  --out "$result_dir/analysis"
+  --out "$result_dir/analysis/medsam"
 
 echo
 echo "Expanded-box experiment complete: $result_dir"
-echo "Summary: $result_dir/analysis/summary.csv"
+echo "Summary: $result_dir/analysis/medsam/summary.csv"

@@ -8,7 +8,7 @@ checkpoint="$root_dir/checkpoints/medsam/medsam_vit_b.pth"
 manifest="$root_dir/data/manifests/kvasir.csv"
 prompts="$root_dir/prompts/kvasir.jsonl"
 result_dir="$root_dir/results/kvasir_decoy"
-tight="$root_dir/results/kvasir/analysis/per_prediction.csv"
+tight="$root_dir/results/kvasir/analysis/medsam/per_prediction.csv"
 conditions="box_decoy_01,box_decoy_02,box_decoy_03,box_decoy_04,box_normal_01,box_normal_02,box_normal_03,box_normal_04"
 export MPLCONFIGDIR="$result_dir/.matplotlib"
 [[ -x "$python_bin" && -s "$checkpoint" && -f "$manifest" && -f "$prompts" && -f "$tight" ]] || {

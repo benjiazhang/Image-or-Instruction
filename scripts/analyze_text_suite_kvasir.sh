@@ -21,4 +21,4 @@ echo "Models: $models"
 cd "$root_dir"
 "$python_bin" eval/analyze.py --manifest "$manifest" --prompts "$prompts" --results "$result_dir" --models "$models"
 "$python_bin" eval/plots.py --manifest "$manifest" --results "$result_dir" --models "$models" --overlays 16
-echo "Summary: $result_dir/analysis/summary.csv"
+echo "Summary: $result_dir/analysis/<models>/summary.csv"

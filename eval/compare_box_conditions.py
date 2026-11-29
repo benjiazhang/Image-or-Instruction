@@ -2,10 +2,10 @@
 
 Example:
     python eval/compare_box_conditions.py \
-      --tight results/busi/analysis/per_prediction.csv \
-      --comparison results/busi_expanded_10/analysis/per_prediction.csv \
+      --tight results/busi/analysis/medsam/per_prediction.csv \
+      --comparison results/busi_expanded_10/analysis/medsam/per_prediction.csv \
       --comparison-label "Expanded box +10%" \
-      --out results/busi_expanded_10/analysis
+      --out results/busi_expanded_10/analysis/medsam      # figures -> results/busi_expanded_10/figures/medsam
 """
 
 from __future__ import annotations
@@ -52,7 +52,9 @@ def main() -> None:
     paired = paired.sort_values("dice_delta")
 
     args.out.mkdir(parents=True, exist_ok=True)
-    figure_dir = args.out.parent / "figures"
+    # results/<run>/analysis/<model> -> results/<run>/figures/<model>
+    figure_dir = (args.out.parents[1] / "figures" / args.out.name if args.out.parent.name == "analysis"
+                  else args.out.parent / "figures")
     figure_dir.mkdir(parents=True, exist_ok=True)
     paired.to_csv(args.out / "paired_tight_vs_expanded.csv", index=False)
     summary = paired.groupby("subtype").agg(

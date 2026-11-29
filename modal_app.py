@@ -16,9 +16,14 @@ Each run (manifests and prompts in data/manifests, prompts/ travel with the code
 Shared text suite, single-lesion BUSI (prompts/busi_text_v2.jsonl; same outputs as the GCP runs):
     modal run modal_app.py --model medplib --suite text_v2 --limit 20   # -> results/smoke/busi_text
     modal run modal_app.py --model medplib --suite text_v2              # -> results/busi_text
+    modal run modal_app.py --model medsam3 --suite text_v2              # text -> results/busi_text,
+                                                                        # box + text -> results/busi_text_box
     modal volume get image-or-instruction results/busi_text/medplib results/busi_text/
 
 Volume layout:  /data/{raw,processed}   /weights/<model>   /results/<dataset>/<model>
+
+Every `modal run` builds the images of all registered functions. When running another model, prefix
+MODAL_SKIP_BIOMEDPARSE=1 to skip the slow BiomedParse image build.
 """
 
 from __future__ import annotations
@@ -177,6 +182,21 @@ def download_weights(models: str = "unibiomed,medsam3"):
     print("weights on volume:", sorted(p.name for p in Path(w).iterdir()))
 
 
+def suite_folder(dataset: str, condition: str) -> str:
+    """Result folder for one condition of a suite run, matching the layout of the BUSI results."""
+    if condition.startswith("joint_"):
+        return f"{dataset}_text_box"  # box + text
+    if condition == "box_correct":
+        return dataset  # tight box
+    if condition.startswith("box_expanded"):
+        return f"{dataset}_expanded_10"
+    if condition.startswith("box_partial"):
+        return f"{dataset}_partial"
+    if condition.startswith(("box_decoy", "box_normal")):
+        return f"{dataset}_decoy"
+    return f"{dataset}_text"  # text prompts
+
+
 def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str], suite: str = ""):
     import os
     import subprocess
@@ -191,11 +211,16 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
 
     # suite="text_v2": the shared text suite on single-lesion images (prompts/<dataset>_text_v2.jsonl,
     # data/manifests/<dataset>_single_lesion.csv), written to the same folders as the GCP runs
-    # (results/<dataset>_text, or results/smoke/<dataset>_text).
+    # (results/<dataset>_text, or results/smoke/<dataset>_text). Other prompt families go to their own
+    # folder (suite_folder), so one call may only hold conditions of one family.
     if suite:
         manifest = f"data/manifests/{dataset}_single_lesion.csv"
         prompts = f"prompts/{dataset}_{suite}.jsonl"
-        out = f"results/smoke/{dataset}_text" if limit else f"results/{dataset}_text"
+        folders = {suite_folder(dataset, c) for c in conditions.split(",") if c} or {f"{dataset}_text"}
+        if len(folders) > 1:
+            raise ValueError(f"conditions span several result folders {sorted(folders)}; run each on its own")
+        name = folders.pop()
+        out = f"results/smoke/{name}" if limit else f"results/{name}"
         # The single-lesion manifest is normally git-ignored on the Mac. Derive
         # it from the already frozen text-prompt sample IDs--never regenerate the
         # prompt file or re-decide multi-lesion eligibility on the remote worker.
@@ -261,7 +286,11 @@ def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = "",
          ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"], suite=suite)
 
 
-run_biomedparse = app.function(image=biomedparse_image, **RUN)(run_biomedparse)
+# MODAL_SKIP_BIOMEDPARSE=1 leaves BiomedParse out of the app, so runs of other models do not build
+# its slow image (every registered function's image is built on each `modal run`).
+SKIP_BIOMEDPARSE = os.environ.get("MODAL_SKIP_BIOMEDPARSE") == "1"
+if not SKIP_BIOMEDPARSE:
+    run_biomedparse = app.function(image=biomedparse_image, **RUN)(run_biomedparse)
 
 
 @app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
@@ -279,10 +308,22 @@ def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""
          extra: str = ""):
     fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib,
           "medsam": run_medsam, "biomedparse": run_biomedparse}[model]
+    runs = [conditions]
     if suite and not conditions:  # same defaults as scripts/run_text_suite_busi.sh
-        conditions = "correct,para1,para2,wrong,open"
-        if model == "medsam3":
-            conditions += ",joint_box_correct,joint_box_decoy,joint_box_normal"
+        runs = ["correct,para1,para2,wrong,open"]  # -> results/<dataset>_text
+        if model == "medsam3":  # box + text, a separate run -> results/<dataset>_text_box
+            runs.append("joint_box_correct,joint_box_decoy,joint_box_normal")
+    if suite:  # one call per result folder (e.g. box_correct -> results/<dataset>, box_decoy -> <dataset>_decoy)
+        groups: dict[str, list[str]] = {}
+        for run in runs:
+            for c in filter(None, run.split(",")):
+                groups.setdefault(suite_folder(dataset, c), []).append(c)
+        runs = [",".join(cs) for cs in groups.values()] or runs
+        # With --detach Modal keeps only the last call alive if this client disconnects; for long runs,
+        # launch one `modal run` per folder instead.
+    if model == "biomedparse" and SKIP_BIOMEDPARSE:
+        raise SystemExit("unset MODAL_SKIP_BIOMEDPARSE to run biomedparse")
     if extra and model != "medplib":
         raise SystemExit("--extra is only wired up for medplib")
-    fn.remote(dataset, limit, conditions, suite, *([extra] if extra else []))
+    for conds in runs:
+        fn.remote(dataset, limit, conds, suite, *([extra] if extra else []))

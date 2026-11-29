@@ -2,7 +2,7 @@
 
     python eval/plots.py --results results/busi --models unibiomed,medplib,medsam3
 
-Writes to <results>/figures/:
+Reads <results>/analysis/<name>/ and writes to <results>/figures/<name>/ (<name> as in eval/analyze.py):
     dependence_<group>.png   failure-correlation (phi) heatmap
     failure_by_size.png      failure rate per lesion-size stratum, per model, true vs wrong instruction
     risk_coverage.png        error rate of the most-agreed-upon cases as coverage grows
@@ -186,9 +186,12 @@ def main():
     ap.add_argument("--models", required=True)
     ap.add_argument("--manifest", nargs="+", help="needed for overlays")
     ap.add_argument("--overlays", type=int, default=12, help="number of overlay grids (lesion + lesion-free)")
+    ap.add_argument("--name", help="analysis/figures subfolder (default: the models in alphabetical order, joined with '-')")
     args = ap.parse_args()
     models = args.models.split(",")
-    a, figs = args.results / "analysis", args.results / "figures"
+    from eval.analyze import run_name
+    name = args.name or run_name(models)
+    a, figs = args.results / "analysis" / name, args.results / "figures" / name
     figs.mkdir(parents=True, exist_ok=True)
 
     pred = pd.read_csv(a / "per_prediction.csv")

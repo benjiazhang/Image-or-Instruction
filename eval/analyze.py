@@ -3,7 +3,8 @@
     python eval/analyze.py --manifest data/manifests/busi.csv --prompts prompts/busi.jsonl \
         --results results/busi --models unibiomed,medplib,medsam3
 
-Writes to <results>/analysis/:
+Writes to <results>/analysis/<name>/, where <name> is the models joined with "-" in alphabetical
+order (e.g. analysis/medsam/, analysis/medplib-medsam3-unibiomed/) unless --name is given:
     per_prediction.csv   one row per (model, image, prompt) with Dice, BFR, failure flag, ...
     summary.csv          per model x dataset x condition x lesion/lesion-free, with 95% cluster-bootstrap CIs
     text_sensitivity.csv 1 - Dice(correct, wrong) on images the model got right with the correct prompt
@@ -29,6 +30,11 @@ from eval.metrics import (TAU, TRUE_INSTRUCTION, WRONG_INSTRUCTION, box_fill_rat
 
 CONSENSUS_DICE = 0.7
 N_BOOT = 1000
+
+
+def run_name(models: list[str]) -> str:
+    """Folder name for one analysis: the models in alphabetical order, joined with "-"."""
+    return "-".join(sorted(models))
 
 
 # ---------------------------------------------------------------- per prediction
@@ -288,12 +294,13 @@ def main():
     ap.add_argument("--clean-baseline", type=Path,
                     help="per_prediction.csv from a separate clean run, used to gate stress-test cases")
     ap.add_argument("--models", required=True)
+    ap.add_argument("--name", help="analysis subfolder (default: the models in alphabetical order, joined with '-')")
     args = ap.parse_args()
     models = args.models.split(",")
 
     manifest = [r for m in args.manifest for r in read_manifest(m)]
     prompts = {p["prompt_id"]: p for f in args.prompts for p in read_jsonl(f)}
-    out = args.results / "analysis"
+    out = args.results / "analysis" / (args.name or run_name(models))
     out.mkdir(parents=True, exist_ok=True)
 
     df, masks = per_prediction(manifest, prompts, args.results, models, args.clean_baseline)

@@ -43,4 +43,4 @@ cd "$root_dir"
 
 echo
 echo "Full tight-box baseline complete: $result_dir"
-echo "Summary: $result_dir/analysis/summary.csv"
+echo "Summary: $result_dir/analysis/medsam/summary.csv"

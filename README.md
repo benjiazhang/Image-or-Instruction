@@ -70,8 +70,8 @@ Run and inspect the smoke test:
 
 ```bash
 bash scripts/run_medsam_busi_smoke.sh
-open results/smoke/medsam_busi_tight/analysis/summary.csv
-open results/smoke/medsam_busi_tight/figures/overlays/
+open results/smoke/medsam_busi_tight/analysis/medsam/summary.csv
+open results/smoke/medsam_busi_tight/figures/medsam/overlays/
 ```
 
 The run writes `predictions.jsonl`, `run_metadata.json`, `summary.csv`, `per_prediction.csv`, and one image/ground-truth/prediction overlay per evaluated case. It may be rerun safely; completed prompt IDs are skipped. Do not use this 20-image result as the final baseline. After visual QA, run the full tight-box baseline on the GPU, then add expanded, partial, decoy, and BUSI-normal box conditions.
@@ -271,7 +271,17 @@ python eval/analyze.py \
   --models biomedparse,unibiomed,medplib,medsam3
 ```
 
-Important outputs in `results/<dataset>/analysis/`:
+Results layout: `results/<run>/` is one dataset + prompt set (e.g. `busi`, `busi_decoy`, `busi_text`), and inside it
+
+- `<model>/`: raw `predictions.jsonl`, `run_metadata.json` and `masks/` (not in git)
+- `analysis/<model>/`: tables for one model; a multi-model analysis uses the models joined with "-" in
+  alphabetical order, e.g. `analysis/medplib-medsam3-unibiomed/` (`eval/analyze.py --name` overrides it)
+- `figures/<model>/`: the matching figures (`eval/plots.py` uses the same name)
+
+Medical SAM3's box-only runs sit in the box-stage folders beside MedSAM (`busi`, `busi_expanded_10`, `busi_partial`,
+`busi_decoy`); its text runs are in `busi_text` and its box + text (joint) runs in `busi_text_box`.
+
+Important outputs in `results/<run>/analysis/<model>/`:
 
 | File | Contents |
 |---|---|
@@ -282,7 +292,7 @@ Important outputs in `results/<dataset>/analysis/`:
 | `agreement*.csv` | Consensus, AC-Err, unanimous hallucination, agreement AUROC |
 | `dependence_*.csv` | Failure correlation, co-failure lift, effective panel size |
 
-Figures in `results/<dataset>/figures/` include failure-by-size plots, agreement risk-coverage curves, failure-dependence heatmaps, augmentation robustness, and image/ground-truth/prediction overlays.
+Figures in `results/<run>/figures/<model>/` include failure-by-size plots, agreement risk-coverage curves, failure-dependence heatmaps, augmentation robustness, and image/ground-truth/prediction overlays.
 
 ## Reproducibility rules
 

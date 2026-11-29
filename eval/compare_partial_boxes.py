@@ -66,7 +66,9 @@ def main() -> None:
     ])
     pd.concat([overall, by_subtype], ignore_index=True).to_csv(args.out / "paired_tight_vs_partial_summary.csv", index=False)
 
-    figures = args.out.parent / "figures"
+    # results/<run>/analysis/<model> -> results/<run>/figures/<model>
+    figures = (args.out.parents[1] / "figures" / args.out.name if args.out.parent.name == "analysis"
+               else args.out.parent / "figures")
     figures.mkdir(parents=True, exist_ok=True)
     order = [condition for condition in DISPLAY if condition in set(paired.condition)]
     labels = [DISPLAY[condition] for condition in order]

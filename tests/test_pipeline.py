@@ -90,7 +90,7 @@ def test_resume_skips_done(pipeline):
 
 
 def test_models_are_told_apart(pipeline):
-    s = pd.read_csv(pipeline[0] / "analysis" / "summary.csv")
+    s = pd.read_csv(pipeline[0] / "analysis" / "dummy-stamp" / "summary.csv")
     get = lambda m, c, les: s[(s.model == m) & (s.condition == c) & (s.has_lesion == les)].iloc[0]
     # image-driven model: segments lesions, never hallucinates on normal images, ignores decoys
     assert get("dummy", "correct", True).mean_dice > 0.9
@@ -108,14 +108,14 @@ def test_models_are_told_apart(pipeline):
 
 def test_agreement_and_dependence(pipeline):
     results = pipeline[0]
-    a = results / "analysis"
+    a = results / "analysis" / "dummy-stamp"
     ag = pd.read_csv(a / "agreement.csv")
     assert {"consensus", "panel_wrong", "unanimous_hallucination"} <= set(ag.columns)
     dep = pd.read_csv(a / "dependence_all.csv")
     assert set(dep.model_a) == {"dummy", "stamp"}
     for f in ["dependence_all.png", "failure_by_size.png", "risk_coverage.png"]:
-        assert (results / "figures" / f).exists()
-    assert any((results / "figures" / "overlays").iterdir())
+        assert (results / "figures" / "dummy-stamp" / f).exists()
+    assert any((results / "figures" / "dummy-stamp" / "overlays").iterdir())
 
 
 def test_text_suite_prompts(text_suite):
@@ -136,7 +136,7 @@ def test_text_suite_prompts(text_suite):
 
 
 def test_text_suite_analysis(text_suite):
-    s = pd.read_csv(text_suite[0] / "analysis" / "summary.csv")
+    s = pd.read_csv(text_suite[0] / "analysis" / "dummy-stamp" / "summary.csv")
     get = lambda m, c, les: s[(s.model == m) & (s.condition == c) & (s.has_lesion == les)].iloc[0]
     assert get("dummy", "para1", True).mean_dice > 0.9
     assert get("dummy", "joint_box_correct", True).mean_dice > 0.9

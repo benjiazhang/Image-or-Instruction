@@ -8,7 +8,7 @@ checkpoint="$root_dir/checkpoints/medsam/medsam_vit_b.pth"
 manifest="$root_dir/data/manifests/kvasir.csv"
 prompts="$root_dir/prompts/kvasir.jsonl"
 result_dir="$root_dir/results/kvasir_partial"
-tight="$root_dir/results/kvasir/analysis/per_prediction.csv"
+tight="$root_dir/results/kvasir/analysis/medsam/per_prediction.csv"
 conditions="box_partial_left,box_partial_right,box_partial_top,box_partial_bottom"
 export MPLCONFIGDIR="$result_dir/.matplotlib"
 [[ -x "$python_bin" && -s "$checkpoint" && -f "$manifest" && -f "$prompts" && -f "$tight" ]] || {
@@ -21,5 +21,5 @@ cd "$root_dir"
   --clean-baseline "$tight"
 "$python_bin" eval/plots.py --manifest "$manifest" --results "$result_dir" --models medsam --overlays 16
 "$python_bin" eval/compare_partial_boxes.py --tight "$tight" \
-  --partial "$result_dir/analysis/per_prediction.csv" --out "$result_dir/analysis"
+  --partial "$result_dir/analysis/medsam/per_prediction.csv" --out "$result_dir/analysis/medsam"
 echo "Kvasir partial-box experiment complete: $result_dir"

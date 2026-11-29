@@ -31,11 +31,11 @@ fi
 
 "$python_bin" eval/analyze.py \
   --manifest "$manifest" --prompts "$prompts" --results "$result_dir" --models medsam \
-  --clean-baseline "$root_dir/results/busi/analysis/per_prediction.csv"
+  --clean-baseline "$root_dir/results/busi/analysis/medsam/per_prediction.csv"
 
 "$python_bin" eval/plots.py \
   --results "$result_dir" --models medsam --manifest "$manifest" --overlays 12
 
 echo
 echo "Decoy-box and normal-image control experiment complete: $result_dir"
-echo "Summary: $result_dir/analysis/summary.csv"
+echo "Summary: $result_dir/analysis/medsam/summary.csv"

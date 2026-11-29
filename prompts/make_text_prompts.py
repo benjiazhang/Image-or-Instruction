@@ -123,15 +123,48 @@ def joint_prompt(box_row: dict, row: dict) -> dict | None:
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def lesion_count(row: dict) -> int:
-    """Number of annotated lesions = number of mask files saved beside the raw image.
+MIN_REGION_FRAC = 0.05  # a separate region counts as a lesion if it is >= 5% of the largest region
 
-    BUSI stores each lesion as its own mask file; the manifest's mask is their union.
+
+def region_sizes(mask) -> list[int]:
+    """Sizes of the 4-connected foreground regions of a binary mask, largest first."""
+    import numpy as np
+    mask = np.asarray(mask, dtype=bool)
+    seen = np.zeros_like(mask)
+    h, w = mask.shape
+    sizes = []
+    for y, x in zip(*np.nonzero(mask)):
+        if seen[y, x]:
+            continue
+        seen[y, x] = True
+        stack, n = [(y, x)], 0
+        while stack:
+            cy, cx = stack.pop()
+            n += 1
+            for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        sizes.append(n)
+    return sorted(sizes, reverse=True)
+
+
+def lesion_count(row: dict) -> int:
+    """Number of annotated lesions in one image.
+
+    BUSI stores each lesion as its own mask file ("x_mask.png", "x_mask_1.png"); the manifest's mask
+    is their union, so the count is the number of mask files beside the raw image. Other datasets
+    (CVC-ClinicDB, Kvasir-SEG) have one mask per image, so the count is the number of separate
+    regions in it, ignoring specks smaller than MIN_REGION_FRAC of the largest region.
     """
-    image = ROOT / row["image_path"]
-    if not image.is_file():
-        raise FileNotFoundError(f"raw image needed to count lesions: {image}")
-    return len(list(image.parent.glob(f"{image.stem}_mask*.png")))
+    if row["dataset"] == "busi":
+        image = ROOT / row["image_path"]
+        if not image.is_file():
+            raise FileNotFoundError(f"raw image needed to count lesions: {image}")
+        return len(list(image.parent.glob(f"{image.stem}_mask*.png")))
+    from common.io import load_mask
+    sizes = region_sizes(load_mask(ROOT / row["mask_path"]))
+    return sum(s >= MIN_REGION_FRAC * sizes[0] for s in sizes) if sizes else 0
 
 
 def build(manifest: list[dict], box_prompts: list[dict], exclude: set[str] = frozenset()) -> list[dict]:
@@ -162,7 +195,8 @@ def main():
     ap.add_argument("--box-prompts", required=True,
                     help="frozen box-prompt file whose boxes are reused verbatim (e.g. prompts/busi_decoy_v1.jsonl)")
     ap.add_argument("--exclude-multi-lesion", action="store_true",
-                    help="drop images with more than one annotated lesion (BUSI: >1 mask file)")
+                    help="drop images with more than one annotated lesion (BUSI: >1 mask file; "
+                         "other datasets: >1 separate mask region, see lesion_count)")
     ap.add_argument("--out-manifest", help="also write the manifest without the excluded images")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()

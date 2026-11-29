@@ -30,15 +30,15 @@ fi
 
 "$python_bin" eval/analyze.py \
   --manifest "$manifest" --prompts "$prompts" --results "$result_dir" --models medsam \
-  --clean-baseline "$root_dir/results/busi/analysis/per_prediction.csv"
+  --clean-baseline "$root_dir/results/busi/analysis/medsam/per_prediction.csv"
 
 "$python_bin" eval/plots.py \
   --results "$result_dir" --models medsam --manifest "$manifest" --overlays 12
 
 "$python_bin" eval/compare_partial_boxes.py \
-  --tight "$root_dir/results/busi/analysis/per_prediction.csv" \
-  --partial "$result_dir/analysis/per_prediction.csv" --out "$result_dir/analysis"
+  --tight "$root_dir/results/busi/analysis/medsam/per_prediction.csv" \
+  --partial "$result_dir/analysis/medsam/per_prediction.csv" --out "$result_dir/analysis/medsam"
 
 echo
 echo "Directional partial-box experiment complete: $result_dir"
-echo "Summary: $result_dir/analysis/paired_tight_vs_partial_summary.csv"
+echo "Summary: $result_dir/analysis/medsam/paired_tight_vs_partial_summary.csv"

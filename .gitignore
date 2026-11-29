@@ -38,6 +38,9 @@ results/**
 !results/**/analysis/**/*.csv
 !results/**/analysis/*.csv
 !results/**/figures/**/*.png
+# Never commit smoke tests or superseded runs (must come after the ! rules above).
+results/smoke/
+results/superseded/
 # Prompt manifests are normally generated, but the exact BUSI protocol files are
 # compact experimental inputs and should travel with the report artifacts.
 prompts/*.jsonl
@@ -50,3 +53,11 @@ __pycache__/
 
 # Personal Google Cloud settings (project ID, bucket)
 gcp/config.env
+
+# Frozen protocol inputs: manifests and every dataset's prompt files travel with the code.
+!data/manifests/
+!prompts/kvasir*.jsonl
+!prompts/cvc*.jsonl
+
+# Local milestone drafts, not part of the repo
+milestone/

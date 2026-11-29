@@ -46,6 +46,6 @@ cd "$root_dir"
 
 echo
 echo "Smoke-test outputs: $result_dir"
-echo "Report table:        $result_dir/analysis/summary.csv"
-echo "Per-case table:      $result_dir/analysis/per_prediction.csv"
-echo "Overlays:            $result_dir/figures/overlays/"
+echo "Report table:        $result_dir/analysis/medsam/summary.csv"
+echo "Per-case table:      $result_dir/analysis/medsam/per_prediction.csv"
+echo "Overlays:            $result_dir/figures/medsam/overlays/"
