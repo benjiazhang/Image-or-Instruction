@@ -1,0 +1,6 @@
+# Kvasir: partial (half) box prompts
+
+MedSAM (`medsam`, run by the partner) and Medical SAM3 box only (`medsam3`), 1,000 Kvasir-SEG polyp images.
+Each model's predictions and masks are in `<model>/` (not in git), its tables in `analysis/<model>/` and its figures in `figures/<model>/`.
+`paired_tight_vs_partial*.csv` pair each image with its tight-box result.
+Results and the BUSI and CVC comparison are written up in `results/kvasir_text/README.md`.
