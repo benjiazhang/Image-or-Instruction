@@ -1,0 +1,11 @@
+model,dataset,condition,has_lesion,n,fail_rate,fail_ci_lo,fail_ci_hi,mean_dice,abstain_rate,hallucination_rate,mean_bfr,mean_healthy_fill,mean_outside_recall,text_mask_inconsistent_rate
+biomedparse,kvasir,correct,0,133,0.9849624060150376,0.9624060150375939,1.0,,0.0,0.9849624060150376,,,,0.0
+biomedparse,kvasir,correct,1,1000,0.032,0.021,0.043,0.909775979042874,0.0,,,,,0.0
+biomedparse,kvasir,open,0,133,0.9699248120300752,0.9396616541353383,0.9924812030075187,,0.0,0.9699248120300752,,,,0.0
+biomedparse,kvasir,open,1,1000,0.033,0.022,0.044,0.9098338184189493,0.0,,,,,0.0
+biomedparse,kvasir,para1,0,133,0.9849624060150376,0.9624060150375939,1.0,,0.0,0.9849624060150376,,,,0.0
+biomedparse,kvasir,para1,1,1000,0.031,0.02,0.042,0.9104739517228326,0.0,,,,,0.0
+biomedparse,kvasir,para2,0,133,0.9849624060150376,0.9624060150375939,1.0,,0.0,0.9849624060150376,,,,0.0
+biomedparse,kvasir,para2,1,1000,0.032,0.021,0.043,0.909789065373397,0.0,,,,,0.0
+biomedparse,kvasir,wrong,0,133,0.9774436090225563,0.9473684210526315,1.0,,0.0,0.9774436090225563,,,,0.0
+biomedparse,kvasir,wrong,1,968,1.0,1.0,1.0,0.9286522359150101,0.0,,,,,0.0
