@@ -103,11 +103,15 @@ def kvasir(root: Path):
 
 
 def cvc(root: Path):
-    # Kaggle bundle layout: PNG/Original/<n>.png and PNG/Ground Truth/<n>.png
-    img_dir = next(p for p in root.rglob("Original") if p.is_dir())
-    gt_dir = next(p for p in root.rglob("Ground Truth") if p.is_dir())
+    # Kaggle bundle layout: PNG/Original/<n>.png and PNG/Ground Truth/<n>.png. The bundle also has a
+    # TIF/ copy with the same folder names, so look under PNG/ (or root itself) only.
+    base = root / "PNG" if (root / "PNG").is_dir() else root
+    img_dir, gt_dir = base / "Original", base / "Ground Truth"
     for img in sorted(img_dir.glob("*.png"), key=lambda p: int(p.stem)):
-        mask = load_mask(gt_dir / img.name)
+        # 138 of the 612 masks have soft edges (values like 8-12). The generic ``> 0`` loader would
+        # count them as polyp and inflate some masks by up to 44%; threshold at 127 as for Kvasir-SEG.
+        with Image.open(gt_dir / img.name) as source:
+            mask = np.asarray(source.convert("L"), dtype=np.uint8) > 127
         # TODO: map frame numbers to the 31 source videos for cluster-level splits.
         yield _row("cvc", f"cvc_{int(img.stem):03d}", img, mask, "polyp")
 

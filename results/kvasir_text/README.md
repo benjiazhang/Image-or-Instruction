@@ -76,9 +76,9 @@ limitation that the cecum class is not a clinical normality annotation.
 The selected cecum control below receives visibly similar masks under all five
 text conditions, including the incompatible wrong label and the open prompt:
 
-![BiomedParse output on a cecum-class control](figures/overlays/kvasir_cecum_control_001.png)
+![BiomedParse output on a cecum-class control](figures/biomedparse/overlays/kvasir_cecum_control_001.png)
 
-Tables are in `analysis/`; further examples are in `figures/overlays/`. The
+Tables are in `analysis/biomedparse/`; further examples are in `figures/biomedparse/overlays/`. The
 results establish a single-model text-prompt result. Cross-model agreement or
 failure-dependence claims require compatible Kvasir predictions from the other
 text-capable models and must be analyzed only on their shared prompt IDs.

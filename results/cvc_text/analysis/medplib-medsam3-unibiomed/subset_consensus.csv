@@ -1,0 +1,9 @@
+family,subset,n_units,n_consensus,consensus_rate,consensus_wrong_rate
+true_lesion,medsam3+unibiomed+medplib,1746,119,0.06815578465063,0.0
+true_lesion,medsam3+unibiomed,1746,1251,0.7164948453608248,0.013589128697042365
+true_lesion,medsam3+medplib,1746,150,0.0859106529209622,0.0
+true_lesion,unibiomed+medplib,1746,128,0.07331042382588775,0.0
+wrong_lesion,medsam3+unibiomed+medplib,582,101,0.17353951890034364,1.0
+wrong_lesion,medsam3+unibiomed,582,293,0.5034364261168385,0.9965870307167235
+wrong_lesion,medsam3+medplib,582,123,0.211340206185567,1.0
+wrong_lesion,unibiomed+medplib,582,122,0.20962199312714777,1.0
