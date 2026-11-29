@@ -17,7 +17,7 @@ The result demonstrates that a small, still-valid spatial prompt perturbation re
 
 ## Artefacts
 
-- `analysis/paired_tight_vs_expanded.csv`: one row per matched image.
-- `analysis/paired_tight_vs_expanded_summary.csv`: overall and subtype aggregates.
-- `figures/paired_tight_vs_expanded_dice.png`: every image, tight Dice versus expanded Dice.
-- `figures/tight_vs_expanded_delta_by_subtype.png`: Dice-change distribution by BUSI subtype.
+- `analysis/medsam/paired_tight_vs_expanded.csv`: one row per matched image.
+- `analysis/medsam/paired_tight_vs_expanded_summary.csv`: overall and subtype aggregates.
+- `figures/medsam/paired_tight_vs_expanded_dice.png`: every image, tight Dice versus expanded Dice.
+- `figures/medsam/tight_vs_expanded_delta_by_subtype.png`: Dice-change distribution by BUSI subtype.

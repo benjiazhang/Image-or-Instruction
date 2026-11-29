@@ -31,9 +31,9 @@ This is the project’s direct evidence for the question: **a wrong box can make
 
 ## Artefacts
 
-- `analysis/summary.csv`: per-location decoy and normal-control rates with bootstrap confidence intervals.
-- `analysis/per_prediction.csv`: one row per decoy or normal-control inference, including Box-Fill Ratio and prompt coordinates.
-- `figures/overlays/`: qualitative examples. Dashed yellow rectangles are the single box prompts; green is ground truth and pink is the predicted mask.
+- `analysis/medsam/summary.csv`: per-location decoy and normal-control rates with bootstrap confidence intervals.
+- `analysis/medsam/per_prediction.csv`: one row per decoy or normal-control inference, including Box-Fill Ratio and prompt coordinates.
+- `figures/medsam/overlays/`: qualitative examples. Dashed yellow rectangles are the single box prompts; green is ground truth and pink is the predicted mask.
 
 It will perform one box per inference:
 - 526 eligible lesion images × 4 zero-overlap, same-size healthy-tissue decoy boxes = 2,104 runs

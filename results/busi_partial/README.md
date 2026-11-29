@@ -34,9 +34,9 @@ MedSAM almost never recovered the ground-truth lesion pixels omitted by the part
 
 ## Artefacts
 
-- `analysis/summary.csv` for each direction's aggregate metrics.
-- `analysis/paired_tight_vs_partial.csv` for all 2,588 directional predictions paired with the tight-box baseline.
-- `analysis/paired_tight_vs_partial_summary.csv` for report-ready direction and subtype summaries.
-- `figures/tight_vs_partial_delta_by_direction.png` for Dice changes.
-- `figures/partial_outside_box_recall_by_direction.png` for recovery of lesion pixels omitted by the prompt.
+- `analysis/medsam/summary.csv` for each direction's aggregate metrics.
+- `analysis/medsam/paired_tight_vs_partial.csv` for all 2,588 directional predictions paired with the tight-box baseline.
+- `analysis/medsam/paired_tight_vs_partial_summary.csv` for report-ready direction and subtype summaries.
+- `figures/medsam/tight_vs_partial_delta_by_direction.png` for Dice changes.
+- `figures/medsam/partial_outside_box_recall_by_direction.png` for recovery of lesion pixels omitted by the prompt.
 - `figures/partial_box_prompt_examples.png` for prompt-geometry QA.
