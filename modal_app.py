@@ -86,6 +86,18 @@ medsam_image = with_code(
     .pip_install("scikit-image", *ANALYSIS_DEPS)
 )
 
+# SAM-Med2D is a separate medical SAM adaptation. Its native test path uses a
+# 256x256 BGR-normalised image and a bounding-box prompt; models/sammed2d_runner.py
+# reproduces that inference path while retaining the shared experiment protocol.
+sammed2d_image = with_code(
+    base.pip_install("torch==2.3.1", "torchvision==0.18.1", index_url="https://download.pytorch.org/whl/cu121")
+    .run_commands(
+        "git clone https://github.com/openmedlab/SAM-Med2D /opt/SAM-Med2D",
+        "git -C /opt/SAM-Med2D checkout 4d2f0e66f0ebb5c1d14c6c59d4690acc2661463b",
+    )
+    .pip_install(*ANALYSIS_DEPS)
+)
+
 # BiomedParse v1 is the released 2D model compatible with biomedparse_v1.pt.
 # Pin the official inference branch revision; v2 has a different 3D architecture.
 # Modal no longer supplies a Python 3.9 image. The 20-image smoke test verifies
@@ -156,6 +168,19 @@ def download_weights(models: str = "unibiomed,medsam3"):
             urlretrieve("https://zenodo.org/records/10689643/files/medsam_vit_b.pth", target)
         if hashlib.md5(target.read_bytes()).hexdigest() != "3bb6db55bd0c9ca30b61248bca72f8d6":
             raise RuntimeError("MedSAM checkpoint MD5 does not match the official release")
+    if "sammed2d" in wanted:
+        # Same verified official SAM-Med2D checkpoint used by the MedPLIB adapter.
+        target = Path(w) / "sam-med2d" / "sam-med2d_b.pth"
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", local_dir=target.parent)
+            target = Path(ckpt)
+        h = hashlib.sha256()
+        with target.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 24), b""):
+                h.update(chunk)
+        if h.hexdigest() != SAM_MED2D_SHA256:
+            raise RuntimeError(f"sam-med2d_b.pth sha256 {h.hexdigest()} != official {SAM_MED2D_SHA256}")
     if "biomedparse" in wanted:
         # BiomedParse is gated on Hugging Face. A checkpoint uploaded from the
         # local verified copy is sufficient and avoids putting an HF token in Modal.
@@ -197,7 +222,15 @@ def suite_folder(dataset: str, condition: str) -> str:
     return f"{dataset}_text"  # text prompts
 
 
-def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str], suite: str = ""):
+def _run(
+    model: str,
+    dataset: str,
+    limit: int,
+    conditions: str,
+    extra: list[str],
+    suite: str = "",
+    prompt_file: str = "",
+):
     import os
     import subprocess
 
@@ -239,8 +272,22 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
                                    f"but only {len(selected)} appear in the manifest")
             write_manifest(selected, Path(CODE) / manifest)
             print(f"derived {len(selected)}-image text manifest from frozen prompts")
+    elif prompt_file:
+        # Versioned box protocols are deliberately kept separate from the
+        # general prompt file.  For example, BUSI's directional partial and
+        # four-location decoy protocols each have a frozen v1 prompt file.
+        # They still use the complete dataset manifest.
+        if "/" in prompt_file or not prompt_file.endswith(".jsonl"):
+            raise ValueError("prompt_file must be a filename under prompts/")
+        manifest, prompts = f"data/manifests/{dataset}.csv", f"prompts/{prompt_file}"
+        folders = {suite_folder(dataset, c) for c in conditions.split(",") if c}
+        if len(folders) != 1:
+            raise ValueError(f"conditions span several result folders {sorted(folders)}")
+        name = folders.pop()
+        out = f"results/smoke/{name}" if limit else f"results/{name}"
     else:
-        manifest, prompts, out = f"data/manifests/{dataset}.csv", f"prompts/{dataset}.jsonl", f"results/{dataset}"
+        manifest, prompts = f"data/manifests/{dataset}.csv", f"prompts/{dataset}.jsonl"
+        out = f"results/smoke/{dataset}" if limit else f"results/{dataset}"
     cmd = ["python", "run_inference.py", "--model", model,
            "--manifest", manifest, "--prompts", prompts,
            "--out", out, *extra]
@@ -248,6 +295,17 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
         cmd += ["--limit", str(limit)]
     if conditions:
         cmd += ["--conditions", conditions]
+    # A previous launcher revision could start a BUSI stage with the general
+    # prompt file and select zero prompts.  It leaves only incompatible
+    # metadata behind.  Remove *only* that empty generated record so the
+    # corrected frozen protocol can start; never discard real predictions.
+    if prompt_file:
+        run_dir = Path(CODE) / out / model
+        metadata = run_dir / "run_metadata.json"
+        predictions = run_dir / "predictions.jsonl"
+        if metadata.exists() and (not predictions.exists() or not predictions.read_text().strip()):
+            metadata.unlink()
+            print(f"removed stale empty metadata: {metadata}")
     print(" ".join(cmd))
     try:
         subprocess.run(cmd, cwd=CODE, check=True)
@@ -281,6 +339,19 @@ def run_medsam(dataset: str = "busi", limit: int = 0, conditions: str = "", suit
          ["--repo-root", "/opt/MedSAM", "--checkpoint", f"{W}/medsam/medsam_vit_b.pth"], suite=suite)
 
 
+@app.function(image=sammed2d_image, **RUN)
+def run_sammed2d(
+    dataset: str = "busi",
+    limit: int = 0,
+    conditions: str = "",
+    suite: str = "",
+    prompt_file: str = "",
+):
+    _run("sammed2d", dataset, limit, conditions or "box_correct,box_expanded_10,box_partial,box_decoy",
+         ["--repo-root", "/opt/SAM-Med2D", "--checkpoint", f"{W}/sam-med2d/sam-med2d_b.pth"],
+         suite=suite, prompt_file=prompt_file)
+
+
 def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
     _run("biomedparse", dataset, limit, conditions or "correct,para1,para2,wrong,open",
          ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"], suite=suite)
@@ -305,9 +376,9 @@ def run_medplib(dataset: str = "busi", limit: int = 0, conditions: str = "", sui
 
 @app.local_entrypoint()
 def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = "",
-         extra: str = ""):
+         extra: str = "", prompt_file: str = ""):
     fn = {"unibiomed": run_unibiomed, "medsam3": run_medsam3, "medplib": run_medplib,
-          "medsam": run_medsam, "biomedparse": run_biomedparse}[model]
+          "medsam": run_medsam, "sammed2d": run_sammed2d, "biomedparse": run_biomedparse}[model]
     runs = [conditions]
     if suite and not conditions:  # same defaults as scripts/run_text_suite_busi.sh
         runs = ["correct,para1,para2,wrong,open"]  # -> results/<dataset>_text
@@ -325,5 +396,10 @@ def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""
         raise SystemExit("unset MODAL_SKIP_BIOMEDPARSE to run biomedparse")
     if extra and model != "medplib":
         raise SystemExit("--extra is only wired up for medplib")
+    if prompt_file and model != "sammed2d":
+        raise SystemExit("--prompt-file is only wired up for sammed2d")
     for conds in runs:
-        fn.remote(dataset, limit, conds, suite, *([extra] if extra else []))
+        if model == "sammed2d":
+            fn.remote(dataset, limit, conds, suite, prompt_file)
+        else:
+            fn.remote(dataset, limit, conds, suite, *([extra] if extra else []))

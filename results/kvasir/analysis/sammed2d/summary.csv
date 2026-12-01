@@ -1,0 +1,2 @@
+model,dataset,condition,has_lesion,n,fail_rate,fail_ci_lo,fail_ci_hi,mean_dice,abstain_rate,hallucination_rate,mean_bfr,mean_healthy_fill,mean_outside_recall,text_mask_inconsistent_rate
+sammed2d,kvasir,box_correct,1,1000,0.041,0.03,0.054,0.8956139561035334,0.0,,0.6637332876369806,0.13807889964810646,,

@@ -2,7 +2,7 @@
 
 CVC-ClinicDB is the held-out colonoscopy dataset: the same tests as BUSI were run on it, unchanged, to see
 whether the conclusions carry over to a new site and modality.  The partner-model text runs and BiomedParse
-used Modal; MedSAM box runs were local.  All completed runs recorded zero inference errors.
+used Modal; MedSAM box runs were local. SAM-Med2D box runs used Modal. All completed runs recorded zero inference errors.
 
 ## Data and protocol
 
@@ -30,6 +30,7 @@ used Modal; MedSAM box runs were local.  All completed runs recorded zero infere
 | Medical SAM3, box + text | `cvc_text_box/medsam3` | 2,526 | L40S | 6 min | 0.5 s/image |
 | Medical SAM3, box only (4 runs) | `cvc/`, `cvc_expanded_10/`, `cvc_partial/`, `cvc_decoy/` (`medsam3/`) | 5,436 | L40S | 3–4 min each | 0.3–0.4 s/image |
 | MedSAM ViT-B, box only (4 runs) | `cvc_medsam*/` | 5,436 | local | completed | 2.2 s/image |
+| SAM-Med2D, box only (4 runs) | `cvc/`, `cvc_expanded_10/`, `cvc_partial/`, `cvc_decoy/` (`sammed2d/`) | 5,436 | L40S | completed | native inference |
 
 Reported partner-model wall times include start-up and model loading; the later
 BiomedParse and local MedSAM runs were executed separately.
@@ -97,6 +98,24 @@ prompt succeeded.
   the visually distinct polyp sometimes overrides the wrong box, which almost never happened in ultrasound.
   The box still dominates: most decoy masks stay inside the box.
 
+## SAM-Med2D box-only panel on CVC
+
+SAM-Med2D is included as a second medical SAM-family box control, so it is not
+used as an independent-lineage consensus model. It nevertheless provides a
+replication check of the prompt-geometry failure pattern.
+
+| Stage | Measure | SAM-Med2D |
+|---|---|---:|
+| Tight box | Mean Dice | 0.934 |
+| Expanded +10% | Mean Dice (paired drop) | 0.893 (−0.041) |
+| Partial half boxes | Mean Dice; omitted polyp recovered | 0.614–0.742; 8–36% |
+| Decoy box, clean-success only | Fills >= 50% of healthy box | 55.5% (1,077 / 1,940) |
+| | Real polyp still segmented | 0.002% |
+
+Despite strong tight-box Dice, SAM-Med2D commonly fills the healthy decoy box
+and almost never returns to the real polyp. CVC has no lesion-free control
+frames; HyperKvasir supplies the colonoscopy absence controls.
+
 ## Files
 
 - `analysis/medplib-medsam3-unibiomed/`: `summary.csv`, `per_prediction.csv`, `text_sensitivity.csv`, `agreement*.csv`,
@@ -107,3 +126,5 @@ prompt succeeded.
 - Box stages: `results/cvc*/analysis/medsam3/` (paired tight-vs-expanded and tight-vs-partial tables included)
 - MedSAM box stages: `results/cvc_medsam*/analysis/medsam/`; full protocol and results are in
   `results/cvc_medsam/README.md`.
+- SAM-Med2D box stages: `results/cvc*/analysis/sammed2d/`; full protocol and results are in
+  `results/cvc/README.md`.

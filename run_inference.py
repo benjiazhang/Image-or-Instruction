@@ -71,7 +71,7 @@ def record_run_metadata(path: Path, args, runner, conditions: set[str], prompt_c
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True,
-                    choices=["dummy", "stamp", "unibiomed", "medplib", "medsam3", "medsam", "biomedparse"],
+                    choices=["dummy", "stamp", "unibiomed", "medplib", "medsam3", "medsam", "sammed2d", "biomedparse"],
                     help="dummy/stamp are CPU stand-ins for testing the pipeline")
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--prompts", required=True)
