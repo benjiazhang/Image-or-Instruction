@@ -123,6 +123,9 @@ def get_runner(name: str, **kwargs) -> Runner:
     if name == "medsam":
         from models.medsam_runner import MedSAMRunner
         return MedSAMRunner(**kwargs)
+    if name == "sammed2d":
+        from models.sammed2d_runner import SAMMed2DRunner
+        return SAMMed2DRunner(**kwargs)
     if name == "biomedparse":
         from models.biomedparse_runner import BiomedParseRunner
         return BiomedParseRunner(**kwargs)

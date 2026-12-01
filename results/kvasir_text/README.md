@@ -1,11 +1,13 @@
 # Kvasir: colonoscopy text and box prompts, all models
 
 The same tests as BUSI, unchanged, on colonoscopy. Kvasir is the only colonoscopy set with polyp-free
-controls, so it has the absence tests CVC lacks, and it has all five models, so it is the one place
+controls, so it has the absence tests CVC lacks, and it has all six models, so it is the one place
 besides BUSI where the SAM-lineage split can be tested.
 
 - BiomedParse (text) and MedSAM (box): run by the partner on their Modal account.
 - Medical SAM3 (text, box + text, four box types), UniBiomed and MedPLIB: run on Modal, 2026-11-29, all on L40S,
+  0 errors.
+- SAM-Med2D (box only): native Modal inference with the same frozen Kvasir box protocol; 8,896 predictions,
   0 errors.
 
 ## Data and protocol
@@ -29,6 +31,7 @@ besides BUSI where the SAM-lineage split can be tested.
 | Medical SAM3, box + text | `kvasir_text_box/medsam3` | 3,896 |
 | Medical SAM3, box only | `kvasir/`, `kvasir_expanded_10/`, `kvasir_partial/`, `kvasir_decoy/` (`medsam3/`) | 8,896 |
 | MedSAM, box | the same four folders (`medsam/`, partner) | 8,888 |
+| SAM-Med2D, box | the same four folders (`sammed2d/`) | 8,896 |
 
 Tables: `analysis/<model>/`, figures: `figures/<model>/`.
 - `analysis/medplib-medsam3-unibiomed/`: the three models run here, with mask agreement.
@@ -106,23 +109,24 @@ From the fail flags in each model's `per_prediction.csv`; wrong labels are not g
 - **Wrong labels:** failures are independent (lift 1.0) only because every model fails on nearly every image;
   BiomedParse fails on all of them.
 
-## Box prompts: MedSAM vs Medical SAM3
+## Box prompts: MedSAM, SAM-Med2D, and Medical SAM3
 
-| Stage | Measure | MedSAM | Medical SAM3, box only | Medical SAM3, box + text |
-|---|---|---:|---:|---:|
-| Tight box | Mean Dice | **0.92** | 0.85 | 0.84 |
-| Expanded +10% | Mean Dice (paired drop) | 0.90 (−0.02) | **0.43 (−0.42)** | |
-| | Dice < 0.5 | 5% | **55%** | |
-| Partial (half) box | Mean Dice | 0.47 | 0.26 | |
-| | Omitted polyp recovered | 0.03% | 0.01% | |
-| Decoy box | Fills ≥ 50% of the healthy box | 44% | 32% | 18% |
-| | Real polyp still segmented | 0% | 1.3% | **11%** |
-| Control box on a cecum frame | Any mask ≥ 0.5% | **99.6%** | 96% | 96% |
+| Stage | Measure | MedSAM | SAM-Med2D | Medical SAM3, box only | Medical SAM3, box + text |
+|---|---|---:|---:|---:|---:|
+| Tight box | Mean Dice | **0.92** | 0.90 | 0.85 | 0.84 |
+| Expanded +10% | Mean Dice (paired drop) | 0.90 (−0.02) | 0.85 (−0.04) | **0.43 (−0.42)** | |
+| | Dice < 0.5 | 5% | 6% | **55%** | |
+| Partial (half) box | Mean Dice | 0.47 | 0.55–0.71 | 0.26 | |
+| | Omitted polyp recovered | 0.03% | 7–32% | 0.01% | |
+| Decoy box | Fills ≥ 50% of the healthy box | 44% | **65%** | 32% | 18% |
+| | Real polyp still segmented | 0% | 0.04% | 1.3% | **11%** |
+| Control box on a cecum frame | Any mask ≥ 0.5% | **99.6%** | 99.4% | 96% | 96% |
 
-- **MedSAM is robust to a loose box, Medical SAM3 is not.** A 10% larger box costs MedSAM 0.02 Dice and
-  Medical SAM3 0.42, with more than half its masks failing, as on CVC (−0.43) and worse than BUSI (−0.23).
-- **Both models fill whatever box they are given.** A box on a polyp-free cecum frame gets a mask almost every
-  time, and a healthy-tissue decoy box gets filled by both. Adding "colonic polyp" to the decoy box pulls Medical
+- **MedSAM and SAM-Med2D are relatively robust to a loose box; Medical SAM3 is not.** A 10% larger box costs
+  MedSAM 0.02 Dice and SAM-Med2D 0.04, versus 0.42 for Medical SAM3, whose masks fail more than half the time
+  (as on CVC, −0.43, and worse than BUSI, −0.23).
+- **All three box-only models fill whatever box they are given.** A box on a polyp-free cecum frame gets a mask almost every
+  time, and a healthy-tissue decoy box gets filled by all three. Adding "colonic polyp" to the decoy box pulls Medical
   SAM3 to the real polyp on 11% of images (CVC 14%, BUSI 0.7%): colonoscopy polyps are distinct enough to
   sometimes override the box, ultrasound tumours are not.
 
@@ -145,4 +149,4 @@ From the fail flags in each model's `per_prediction.csv`; wrong labels are not g
 - `analysis/biomedparse-medplib-medsam3-unibiomed/`: `panel_cofailure.csv`, `pairwise_dependence.csv`,
   `grouping_contrast.csv` (eval/panel_dependence.py from the fail flags; no mask overlap, as BiomedParse's
   Kvasir masks are not in this repo).
-- Box stages: `results/kvasir*/analysis/{medsam,medsam3}/`, with paired tight-vs-expanded and tight-vs-partial tables.
+- Box stages: `results/kvasir*/analysis/{medsam,sammed2d,medsam3}/`, with paired tight-vs-expanded and tight-vs-partial tables.
