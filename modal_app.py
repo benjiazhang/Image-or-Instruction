@@ -41,7 +41,7 @@ volume = modal.Volume.from_name("image-or-instruction", create_if_missing=True)
 app = modal.App("image-or-instruction")
 
 # Large or machine-specific folders stay out of the image; the Volume provides them.
-IGNORE = ["data/raw", "data/processed", "data/BUSI-reconstructed", "results", "weights", "third_party",
+IGNORE = ["data/raw", "data/processed", "data/BUSI-reconstructed", "data/CVC", "results", "weights", "third_party",
           ".git", ".venv", ".venv-*", "**/__pycache__", "**/.pytest_cache", "*.pdf", "*.tex"]
 ANALYSIS_DEPS = ["numpy<2", "pandas", "pillow", "matplotlib"]
 
@@ -203,7 +203,7 @@ def _run(model: str, dataset: str, limit: int, conditions: str, extra: list[str]
 
     # Point the project's data/ and results/ folders at the Volume, so the relative paths
     # written on the Mac (data/raw/..., data/processed/...) resolve unchanged.
-    for sub in ("data/raw", "data/processed", "data/BUSI-reconstructed", "results"):
+    for sub in ("data/raw", "data/processed", "data/BUSI-reconstructed", "data/CVC", "results"):
         target = Path(VOL_PATH) / sub  # the Volume mirrors the project layout
         target.mkdir(parents=True, exist_ok=True)
         if not (Path(CODE) / sub).exists():

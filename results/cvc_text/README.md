@@ -1,7 +1,8 @@
 # CVC-ClinicDB: held-out site, text and box prompts
 
 CVC-ClinicDB is the held-out colonoscopy dataset: the same tests as BUSI were run on it, unchanged, to see
-whether the conclusions carry over to a new site and modality. All runs on Modal, 2026-11-27, 0 errors.
+whether the conclusions carry over to a new site and modality.  The partner-model text runs and BiomedParse
+used Modal; MedSAM box runs were local.  All completed runs recorded zero inference errors.
 
 ## Data and protocol
 
@@ -14,7 +15,8 @@ whether the conclusions carry over to a new site and modality. All runs on Modal
   kidney stone 201, lung nodule 177. Decoy boxes exist for 486 frames; the other 96 polyps are too large to
   leave room for one.
 - **Not run:** CVC has no polyp-free frames, so there is no `normal_target` test and no normal-image boxes,
-  and no polyp histology, so no benign/malignant split. MedSAM and BiomedParse were not run on CVC.
+  and no polyp histology, so no benign/malignant split.  Lesion-free colonoscopy controls are reported once
+  from HyperKvasir rather than duplicated here.
 - **Caveat:** the frames come from 31 colonoscopy videos, and neighbouring frames are near-duplicates. The
   frame-to-video list is not in the release, so confidence intervals treat every frame as independent and
   are too narrow. Medical SAM3's training data may include CVC-ClinicDB, so CVC may not be held out for it.
@@ -24,10 +26,13 @@ whether the conclusions carry over to a new site and modality. All runs on Modal
 | UniBiomed | `cvc_text/unibiomed` | 2,910 | L40S | 31 min | 3.1 s/image |
 | MedPLIB | `cvc_text/medplib` | 2,910 | L40S | 12 min | 1.2 s/image |
 | Medical SAM3, text | `cvc_text/medsam3` | 2,910 | L40S | 5 min | 0.5 s/image |
+| BiomedParse v1, text | `cvc_text/biomedparse` | 2,910 | L40S | completed | 1.0 s/image |
 | Medical SAM3, box + text | `cvc_text_box/medsam3` | 2,526 | L40S | 6 min | 0.5 s/image |
 | Medical SAM3, box only (4 runs) | `cvc/`, `cvc_expanded_10/`, `cvc_partial/`, `cvc_decoy/` (`medsam3/`) | 5,436 | L40S | 3–4 min each | 0.3–0.4 s/image |
+| MedSAM ViT-B, box only (4 runs) | `cvc_medsam*/` | 5,436 | local | completed | 2.2 s/image |
 
-Wall times include start-up and model loading; all runs ran in parallel.
+Reported partner-model wall times include start-up and model loading; the later
+BiomedParse and local MedSAM runs were executed separately.
 
 Tables: `analysis/<model>/`, figures: `figures/<model>/`; the three-model panel (agreement, dependence,
 co-failure, mask agreement) is `analysis/medplib-medsam3-unibiomed/`. The Medical SAM3 box-mode comparison is
@@ -38,18 +43,21 @@ co-failure, mask agreement) is `analysis/medplib-medsam3-unibiomed/`. The Medica
 Fail = Dice < 0.5 on a lesion; for a wrong label, any mask ≥ 0.5% of the image, counted only where the correct
 prompt succeeded.
 
-| | UniBiomed BUSI | UniBiomed CVC | MedPLIB BUSI | MedPLIB CVC | Medical SAM3 BUSI | Medical SAM3 CVC |
-|---|---:|---:|---:|---:|---:|---:|
-| `correct` Dice | 0.67 | 0.69 | 0.33 | **0.17** | 0.67 | **0.89** |
-| `para1` / `para2` Dice | 0.66 / 0.66 | 0.72 / 0.69 | 0.41 / 0.38 | 0.24 / 0.17 | 0.74 / 0.67 | 0.88 / 0.88 |
-| Wrong label still segments the lesion | 81% (n=481) | **94%** (n=432) | 100% (n=221) | 100% (n=83) | 96% (n=477) | 80% (n=554) |
-| Median text sensitivity, 1 − Dice(correct, wrong) | 0.20 | **0.03** | 0.23 | 0.35 | 0.01 | 0.01 |
+| | BiomedParse BUSI | BiomedParse CVC | UniBiomed BUSI | UniBiomed CVC | MedPLIB BUSI | MedPLIB CVC | Medical SAM3 BUSI | Medical SAM3 CVC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `correct` Dice | 0.89 | 0.89 | 0.67 | 0.69 | 0.33 | **0.17** | 0.67 | **0.89** |
+| `para1` / `para2` Dice | 0.88 / 0.89 | 0.89 / 0.89 | 0.66 / 0.66 | 0.72 / 0.69 | 0.41 / 0.38 | 0.24 / 0.17 | 0.74 / 0.67 | 0.88 / 0.88 |
+| Wrong label returns a substantial mask | 98% (n=608) | **99.8% (n=565)** | 81% (n=481) | **94%** (n=432) | 100% (n=221) | 100% (n=83) | 96% (n=477) | 80% (n=554) |
+| Median text sensitivity, 1 − Dice(correct, wrong) | 0.002 | **0.00036** | 0.20 | **0.03** | 0.23 | 0.35 | 0.01 | 0.01 |
 
-- **Wrong-label rubber-stamping carries over.** Every model still outlines the polyp when asked for a
-  "breast tumor", "lung nodule" or "kidney stone": 80–100% of eligible frames, with almost unchanged masks.
-  UniBiomed is even less label-sensitive on CVC than on BUSI (median mask change 0.03 vs 0.20).
+- **Wrong-label rubber-stamping carries over.** BiomedParse produces a substantial mask for 564/565 (99.8%)
+  clean-success CVC frames under a wrong label; its median correct-vs-wrong mask change is only 0.00036
+  (IQR 0.00012–0.00082).  Thus, as on BUSI, the wrong text almost never redirects the mask away from the
+  polyp.  The existing three-model panel also returns masks on 80–100% of eligible frames; UniBiomed is even
+  less label-sensitive on CVC than on BUSI (median mask change 0.03 vs 0.20).
 - **Accuracy shifts by model.** Medical SAM3 is much better on CVC (0.89), UniBiomed about the same, and MedPLIB
-  much worse (0.17; it fails on 86% of frames), so the panel is less balanced than on BUSI.
+  much worse (0.17; it fails on 86% of frames).  BiomedParse stays strong under the domain/site shift
+  (0.888 CVC versus 0.887 BUSI), so the panel is less balanced than on BUSI.
 
 ## Panel agreement (Medical SAM3, UniBiomed, MedPLIB)
 
@@ -94,5 +102,8 @@ prompt succeeded.
 - `analysis/medplib-medsam3-unibiomed/`: `summary.csv`, `per_prediction.csv`, `text_sensitivity.csv`, `agreement*.csv`,
   `dependence_*.csv` (eval/analyze.py) and `panel_cofailure.csv`, `pairwise_dependence.csv`, `grouping_contrast.csv`,
   `pairwise_mask_agreement.csv`, `subset_consensus.csv` (eval/panel_dependence.py `--models medsam3,unibiomed,medplib`)
+- `analysis/biomedparse/`: BiomedParse v1 text-only tables and `figures/biomedparse/` overlays.
 - `analysis/medsam3/`: Medical SAM3 text only; box + text is in `results/cvc_text_box/analysis/medsam3/`
 - Box stages: `results/cvc*/analysis/medsam3/` (paired tight-vs-expanded and tight-vs-partial tables included)
+- MedSAM box stages: `results/cvc_medsam*/analysis/medsam/`; full protocol and results are in
+  `results/cvc_medsam/README.md`.
