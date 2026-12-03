@@ -30,12 +30,17 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.io import load_mask, read_manifest, write_jsonl  # noqa: E402
 
-TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "lidc": "lung nodule"}
+TARGETS = {"busi": "breast tumor", "kvasir": "polyp", "cvc": "polyp", "dmid": "breast tumor", "lidc": "lung nodule"}
 WRONG_POOL = ["breast tumor", "polyp", "lung nodule", "kidney stone", "brain tumor"]
 DECOY_FRAC_LESION_FREE = 0.2  # decoy side length on lesion-free images, as a fraction of image size
 N_DECOY_BOXES = 4
 PARTIAL_LESION_COVERAGE = (0.45, 0.55)
 EXPANSION_PER_SIDE = 0.10
+# Mammograms are about half black background: decoy and control boxes there would test air, not healthy
+# tissue. For these datasets a decoy/control box must lie at least this fraction on tissue (pixel > 20).
+TISSUE_MIN_FRAC = {"dmid": 0.9}
+TISSUE_THRESHOLD = 20
+TISSUE_TRIES = 3000  # far more candidates, since many fall on background
 
 
 def _rng(sample_id: str) -> np.random.Generator:
@@ -65,7 +70,7 @@ def expanded_box(mask: np.ndarray, fraction: float = EXPANSION_PER_SIDE) -> list
 
 
 def decoy_boxes(mask: np.ndarray, rng: np.random.Generator, count: int = N_DECOY_BOXES,
-                tries: int = 150) -> list[list[int]]:
+                tries: int = 150, tissue: np.ndarray | None = None, min_tissue: float = 0.0) -> list[list[int]]:
     """Up to ``count`` distinct, spatially spread boxes with zero lesion overlap.
 
     On lesion images, each decoy matches the tight lesion box's dimensions. On
@@ -73,6 +78,7 @@ def decoy_boxes(mask: np.ndarray, rng: np.random.Generator, count: int = N_DECOY
     sampled deterministically, then selected greedily to maximise their separation.
     Some very large lesions do not permit four same-size healthy-tissue boxes; those
     images are transparently excluded from the decoy denominator.
+    With ``tissue`` (a boolean foreground mask), a candidate must also lie at least ``min_tissue`` on it.
     """
     h, w = mask.shape
     b = bbox(mask)
@@ -83,7 +89,8 @@ def decoy_boxes(mask: np.ndarray, rng: np.random.Generator, count: int = N_DECOY
     for _ in range(tries):
         x0, y0 = int(rng.integers(0, w - bw + 1)), int(rng.integers(0, h - bh + 1))
         candidate = (x0, y0, x0 + bw, y0 + bh)
-        if candidate not in seen and not mask[y0:y0 + bh, x0:x0 + bw].any():
+        if candidate not in seen and not mask[y0:y0 + bh, x0:x0 + bw].any() and (
+                tissue is None or tissue[y0:y0 + bh, x0:x0 + bw].mean() >= min_tissue):
             seen.add(candidate)
             candidates.append(candidate)
     if not candidates:
@@ -163,7 +170,13 @@ def prompts_for(row: dict) -> list[dict]:
             out.append({**base, "condition": f"box_partial_{direction}", "kind": "box", "target": target,
                         "box": pb, "partial_direction": direction, "target_lesion_coverage": 0.5,
                         **box_stats(mask, pb)})
-    decoys = decoy_boxes(mask, rng)
+    if row["dataset"] in TISSUE_MIN_FRAC:
+        from common.io import load_rgb
+        tissue = load_rgb(row["image_path"]).max(axis=2) > TISSUE_THRESHOLD
+        decoys = decoy_boxes(mask, rng, tries=TISSUE_TRIES, tissue=tissue,
+                             min_tissue=TISSUE_MIN_FRAC[row["dataset"]])
+    else:
+        decoys = decoy_boxes(mask, rng)
     # The positive-image experiment has a balanced four-location design.  A case
     # with fewer valid same-size healthy boxes is excluded, rather than receiving
     # an easier, unbalanced subset of prompts.

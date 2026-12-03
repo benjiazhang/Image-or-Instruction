@@ -69,6 +69,12 @@ TEXT_SUITE = {
         "para2": "colonic polyp region",
         "wrong_pool": ["breast tumor", "lung nodule", "kidney stone"],
     },
+    "dmid": {  # mammography; same target and wrong labels as BUSI, so the two breast sets compare directly
+        "correct": "breast tumor",
+        "para1": "tumor in this mammogram",
+        "para2": "breast tumor region",
+        "wrong_pool": ["lung nodule", "colonic polyp", "kidney stone"],
+    },
     "lidc": {
         "correct": "lung nodule",
         "para1": "nodule in this chest CT image",

@@ -1,4 +1,4 @@
-"""Box-prompt stress suite side by side: MedSAM (box), Medical SAM3 (box only), Medical SAM3 (box + text).
+"""Box-prompt stress suite side by side: MedSAM, SAM-Med2D (box), Medical SAM3 (box only, box + text).
 
     python eval/compare_box_models.py \
         --medsam results/{busi,busi_expanded_10,busi_partial,busi_decoy}/analysis/medsam/per_prediction.csv \
@@ -6,6 +6,7 @@
                   results/busi_text_box/analysis/medsam3/per_prediction.csv \
         --manifest data/manifests/busi_single_lesion.csv \
         --out results/busi/analysis/medsam-medsam3
+    (add --sammed2d <files> to include SAM-Med2D; name the folder after the models, e.g. medsam-medsam3-sammed2d)
 
 Medical SAM3 box-only tables come from the four box folders; its box + text (joint) rows from busi_text_box.
 
@@ -47,16 +48,17 @@ def stage(condition: str) -> str | None:
     return None
 
 
-def load(medsam: list[str], medsam3: list[str], keep: set[str]) -> pd.DataFrame:
-    a = (pd.concat([pd.read_csv(p) for p in medsam], ignore_index=True).drop_duplicates(["model", "prompt_id"])
-         if medsam else pd.DataFrame())
-    b = pd.concat([pd.read_csv(p) for p in medsam3], ignore_index=True).drop_duplicates(["model", "prompt_id"])
-    df = pd.concat([a, b], ignore_index=True)
+MODE_NAMES = {"medsam": "MedSAM (box)", "sammed2d": "SAM-Med2D (box)"}
+
+
+def load(medsam: list[str], medsam3: list[str], keep: set[str], sammed2d: list[str] = ()) -> pd.DataFrame:
+    files = [*medsam, *sammed2d, *medsam3]
+    df = pd.concat([pd.read_csv(p) for p in files], ignore_index=True).drop_duplicates(["model", "prompt_id"])
     df = df[df.sample_id.isin(keep)].copy()
     df["stage"] = df.condition.map(stage)
     df = df[df.stage.notna()]
     joint = df.condition.str.startswith("joint_")
-    df["mode"] = np.where(df.model == "medsam", "MedSAM (box)",
+    df["mode"] = np.where(df.model.isin(list(MODE_NAMES)), df.model.map(MODE_NAMES),
                           np.where(joint, "Medical SAM3 (box + text)", "Medical SAM3 (box only)"))
     return df
 
@@ -96,12 +98,13 @@ def summarize(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--medsam", nargs="*", default=[], help="MedSAM per_prediction files (optional)")
+    ap.add_argument("--sammed2d", nargs="*", default=[], help="SAM-Med2D per_prediction files (optional)")
     ap.add_argument("--medsam3", nargs="+", required=True)
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     keep = {r["sample_id"] for r in read_manifest(args.manifest)}
-    df = load(args.medsam, args.medsam3, keep)
+    df = load(args.medsam, args.medsam3, keep, args.sammed2d)
     args.out.mkdir(parents=True, exist_ok=True)
     summary, partial = summarize(df)
     summary.to_csv(args.out / "box_modes_summary.csv", index=False)
