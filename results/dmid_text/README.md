@@ -6,8 +6,9 @@ model's paper: MedSAM, SAM-Med2D/SA-Med2D-20M, Medical SAM3, UniBiomed, MedPLIB,
 is nearly absent from their training data (one contrast-mammography set, CDD-CESM, in MedSAM and UniBiomed).
 Its normal images were read as normal by a radiologist, so they are the strongest absence test in the project.
 
-All runs on Modal, 2026-12-02, L40S, 0 errors. BiomedParse was not run (its gated checkpoint is on the partner's
-account only).
+The partner-model runs were completed on Modal on 2026-12-02 (L40S, zero inference errors). BiomedParse v1 was
+run separately on 2026-12-04 on an L40S with the locally verified gated checkpoint: 1,975 predictions and zero
+inference errors.
 
 ## Data and protocol
 
@@ -32,6 +33,7 @@ account only).
 
 | Model | Folder | Predictions |
 |---|---|---:|
+| BiomedParse v1 (text) | `dmid_text/biomedparse` | 1,975 |
 | UniBiomed, MedPLIB, Medical SAM3 (text) | `dmid_text/<model>` | 1,975 each |
 | Medical SAM3, box + text | `dmid_text_box/medsam3` | 1,741 |
 | Medical SAM3, MedSAM, SAM-Med2D (box) | `dmid/`, `dmid_expanded_10/`, `dmid_partial/`, `dmid_decoy/` (`<model>/`) | 2,726 each |
@@ -60,6 +62,27 @@ Fail = Dice < 0.5 on a lesion; on a normal image, any mask ≥ 0.5% of the image
   images have one). Medical SAM3's masks change more with the label here (median text sensitivity 0.57, vs 0.01 on
   BUSI and Kvasir), consistent with it not recognising the image at all.
 
+## BiomedParse v1 on DMID
+
+BiomedParse is evaluated separately because its raw DMID predictions are now available locally, whereas the
+existing three-model panel tables were committed without the partners' raw masks. It receives text only—no box,
+coordinates, or box-drawn-on-image prompt.
+
+| Measure | DMID result | Interpretation |
+|---|---:|---|
+| Clean `correct` Dice, 197 lesions | 0.549 | Lower than BUSI (0.887); 77/197 images are below Dice 0.5. |
+| `para1` / `para2` Dice | 0.548 / 0.548 | Wording changes do not materially alter already weak OOD segmentation. |
+| Wrong-label substantial mask, among 120 clean-success lesions | 87/120 = 72.5% | The implausible label often still yields a clinically meaningful-sized mask. |
+| Median text sensitivity, `1 - Dice(correct, wrong)` | 0.0062 | When both masks are present, correct and wrong-label masks are usually nearly unchanged. |
+| `breast tumor` on 198 radiologist-normal images | 134/198 = 67.7% | Target-naming prompts frequently produce a substantial mask despite no reported lesion. |
+| Open `abnormality` prompt on 198 normal images | 140/198 = 70.7% | Open wording does not improve absence handling here. |
+
+**Interpretation.** DMID is difficult for BiomedParse: clean segmentation drops sharply compared with BUSI.
+Conditional on a clean correct-prompt segmentation, the low text-sensitivity score still indicates semantic
+prompt insensitivity under wrong labels. The normal-mammogram result independently shows limited abstention under
+both target-naming and open text prompts. These are inference-only segmentation observations, not diagnostic or
+clinical-performance claims.
+
 ## Panel agreement (Medical SAM3, UniBiomed, MedPLIB)
 
 | | Consensus (all draw a mask, pairwise Dice ≥ 0.7) | Wrong among consensus |
@@ -73,8 +96,8 @@ Fail = Dice < 0.5 on a lesion; on a normal image, any mask ≥ 0.5% of the image
   under the correct prompt was never wrong. On DMID a third of it is wrong.
 - **Co-failure:** with correct prompts all three models fail together on 48% of units, only 1.2× the rate if they
   failed independently: failure is so common that there is little left to correlate. Prompt type makes no
-  significant difference (phi difference +0.06, 95% CI −0.06 to 0.19), and lineage cannot be tested without
-  BiomedParse.
+  significant difference (phi difference +0.06, 95% CI −0.06 to 0.19). This existing panel excludes BiomedParse;
+  a four-model mask-agreement recomputation requires the partners' raw DMID masks.
 
 ## Box prompts: MedSAM, SAM-Med2D, Medical SAM3
 
@@ -103,5 +126,7 @@ Fail = Dice < 0.5 on a lesion; on a normal image, any mask ≥ 0.5% of the image
   `dependence_*.csv` (eval/analyze.py), plus `panel_cofailure.csv`, `pairwise_dependence.csv`, `grouping_contrast.csv`,
   `pairwise_mask_agreement.csv`, `subset_consensus.csv` (eval/panel_dependence.py `--results`).
 - `analysis/medsam3/`: Medical SAM3 text only. Box + text is in `results/dmid_text_box/analysis/medsam3/`.
+- `analysis/biomedparse/`: BiomedParse v1 text-only tables and `figures/biomedparse/` overlays; raw predictions,
+  masks, and `biomedparse/run_metadata.json` are available locally.
 - Box stages: `results/dmid*/analysis/{medsam,medsam3,sammed2d}/`, with paired tight-vs-expanded and tight-vs-partial
   tables. `results/dmid/analysis/medsam-medsam3-sammed2d/` compares the three box models (eval/compare_box_models.py).
