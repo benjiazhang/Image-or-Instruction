@@ -58,6 +58,7 @@ gcp/config.env
 !data/manifests/
 !prompts/kvasir*.jsonl
 !prompts/cvc*.jsonl
+!prompts/dmid*.jsonl
 
 # Local milestone drafts, not part of the repo
 milestone/

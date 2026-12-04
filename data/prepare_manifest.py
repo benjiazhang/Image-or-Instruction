@@ -4,6 +4,7 @@
     python data/prepare_manifest.py busi_reconstructed --root data/BUSI-reconstructed --out data/manifests/busi.csv
     python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG           --out data/manifests/kvasir.csv
     python data/prepare_manifest.py cvc    --root data/raw/CVC-ClinicDB         --out data/manifests/cvc.csv
+    python data/prepare_manifest.py dmid   --root data/raw/DMID                 --out data/manifests/dmid.csv
 
 BUSI images can have several masks ("x_mask.png", "x_mask_1.png"); they are merged.
 All masks are re-saved as binary PNGs under data/processed/<dataset>/masks so that
@@ -116,7 +117,84 @@ def cvc(root: Path):
         yield _row("cvc", f"cvc_{int(img.stem):03d}", img, mask, "polyp")
 
 
-BUILDERS = {"busi": busi, "busi_reconstructed": busi_reconstructed, "kvasir": kvasir, "cvc": cvc}
+DMID_LONG_SIDE = 1024  # every model resizes to ~1024 px; the raw mammograms are up to 6000 x 4750
+
+
+def _dmid_metadata(path: Path) -> dict[str, list[dict]]:
+    """Abnormality rows of DMID's Metadata.xlsx, by image number (read without openpyxl)."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(path) as book:
+        strings = [''.join(t.itertext()) for t in ET.fromstring(book.read("xl/sharedStrings.xml")).findall("m:si", ns)]
+        sheet = ET.fromstring(book.read("xl/worksheets/sheet1.xml"))
+    rows: dict[str, list[dict]] = {}
+    for row in sheet.iter(f"{{{ns['m']}}}row"):
+        cells = {}
+        for cell in row.findall("m:c", ns):
+            value = cell.find("m:v", ns)
+            value = None if value is None else value.text
+            if cell.get("t") == "s" and value is not None:
+                value = strings[int(value)]
+            cells[ord(re.match(r"[A-Z]", cell.get("r")).group()) - ord("A")] = (value or "").strip()
+        match = re.fullmatch(r"IMG(\d+)", cells.get(0, ""), re.I)
+        if match:  # columns: image, view, background tissue, abnormality type, class (B/M/N), x, y, radius
+            rows.setdefault(f"{int(match.group(1)):03d}", []).append(
+                {"type": cells.get(3, "").replace(" ", "").upper(), "class": cells.get(4, "").upper()})
+    return rows
+
+
+def dmid(root: Path):
+    """DMID (Digital Mammography Dataset for Breast Cancer Diagnosis Research, figshare 24522883).
+
+    Lesion: the image has a ROI mask; subtype malignant if any abnormality is class M, else benign.
+    Normal: the radiology report gives BI-RADS 1, the metadata lists only NORM, and there is no mask.
+    Every other image (abnormal but unmasked, or BI-RADS 1 with calcifications listed) is skipped.
+    Images and masks are downscaled to DMID_LONG_SIDE and saved under data/processed/dmid.
+    """
+    meta = _dmid_metadata(root / "archive" / "metadata.xlsx")
+    for img in sorted((root / "TIFF Images").glob("IMG*.tif")):
+        match = re.fullmatch(r"IMG(\d+)", img.stem)
+        if match is None:  # e.g. the stray "IMG279 - Copy.tif"
+            continue
+        num = f"{int(match.group(1)):03d}"
+        report = (root / "Reports" / f"Img{num}.txt").read_text(errors="ignore")
+        birads = re.search(r"BIRADS\s*:\s*([^\n]*)", report, re.I)
+        birads = birads.group(1).strip() if birads else ""
+        mask_file = root / "ROI Masks" / f"IMG{num}.tif"
+        rows = meta.get(num, [])
+        if mask_file.is_file():
+            classes = {r["class"] for r in rows}
+            subtype = "malignant" if "M" in classes else "benign"
+        elif birads == "1" and rows and all(r["type"] == "NORM" for r in rows):
+            subtype = "normal"
+        else:
+            print(f"skip (abnormal, no mask): IMG{num} BI-RADS {birads or '?'}", file=sys.stderr)
+            continue
+        with Image.open(img) as source:
+            gray = source.convert("L")
+        scale = DMID_LONG_SIDE / max(gray.size)
+        size = (round(gray.width * scale), round(gray.height * scale))
+        if subtype == "normal":
+            mask = np.zeros(size[::-1], dtype=bool)
+        else:
+            with Image.open(mask_file) as source:
+                full = source.convert("L")
+            if full.size != gray.size:
+                raise ValueError(f"IMG{num}: mask {full.size} != image {gray.size}")
+            # Area-average then threshold, so a small lesion keeps its true extent.
+            soft = (np.asarray(full, dtype=np.float32) > 127).astype(np.float32)
+            soft = Image.fromarray(soft).resize(size, Image.BOX)
+            mask = np.asarray(soft) >= 0.5
+        out_img = Path(PROCESSED) / "dmid" / "images" / f"dmid_{num}.png"
+        out_img.parent.mkdir(parents=True, exist_ok=True)
+        gray.resize(size, Image.LANCZOS).save(out_img)
+        # No patient IDs in the release; the four views of one patient cannot be grouped.
+        yield _row("dmid", f"dmid_{num}", out_img, mask, subtype)
+
+
+BUILDERS = {"busi": busi, "busi_reconstructed": busi_reconstructed, "kvasir": kvasir, "cvc": cvc, "dmid": dmid}
 
 
 def main():
