@@ -143,6 +143,14 @@ medplib_image = with_code(
     .pip_install("pandas")
 )
 
+# Exact Hugging Face commits used for every run in results/ (see weights.lock.json).
+HF_REVISIONS = {
+    "Luffy503/UniBiomed": "5ec17d5524d8c60ee9d351595a9fddae014c2f0d",
+    "ChongCong/Medical-SAM3": "6ea30a225c29e685f00d526cf064303041567181",
+    "Huangxs/MedPLIB-7b-2e": "4720f90b5b38e18cf869c4d62815e5388bbc4e8d",
+    "openai/clip-vit-large-patch14-336": "ce19dc912ca5cd21c8a653c79e251e808ccabcd1",
+    "schengal1/SAM-Med2D_model": "e15be0cb74c1051bba8b53e717425d39bae65673",
+}
 SAM_MED2D_SHA256 = "921d8c130cc4bcc4b7220c064e60f207f15ad59f17ab36de340e41c67a490d18"
 download_image = base.pip_install("huggingface_hub[hf_transfer]").env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
 
@@ -157,9 +165,9 @@ def download_weights(models: str = "unibiomed,medsam3"):
     w = f"{VOL_PATH}/weights"
     wanted = models.split(",")
     if "unibiomed" in wanted:
-        snapshot_download("Luffy503/UniBiomed", local_dir=f"{w}/unibiomed", ignore_patterns=["__pycache__/*"])
+        snapshot_download("Luffy503/UniBiomed", revision=HF_REVISIONS["Luffy503/UniBiomed"], local_dir=f"{w}/unibiomed", ignore_patterns=["__pycache__/*"])
     if "medsam3" in wanted:
-        hf_hub_download("ChongCong/Medical-SAM3", "checkpoint_2D.pt", local_dir=f"{w}/medsam3")  # ~10 GB
+        hf_hub_download("ChongCong/Medical-SAM3", "checkpoint_2D.pt", revision=HF_REVISIONS["ChongCong/Medical-SAM3"], local_dir=f"{w}/medsam3")  # ~10 GB
     if "medsam" in wanted:
         from urllib.request import urlretrieve
         target = Path(w) / "medsam" / "medsam_vit_b.pth"
@@ -173,7 +181,7 @@ def download_weights(models: str = "unibiomed,medsam3"):
         target = Path(w) / "sam-med2d" / "sam-med2d_b.pth"
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", local_dir=target.parent)
+            ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", revision=HF_REVISIONS["schengal1/SAM-Med2D_model"], local_dir=target.parent)
             target = Path(ckpt)
         h = hashlib.sha256()
         with target.open("rb") as f:
@@ -191,12 +199,12 @@ def download_weights(models: str = "unibiomed,medsam3"):
             hf_hub_download("microsoft/BiomedParse", "biomedparse_v1.pt", local_dir=f"{w}/biomedparse")
     if "medplib" in wanted:
         # The repo ships a .bin index only, so fetch the .bin shards rather than the .safetensors copies.
-        snapshot_download("Huangxs/MedPLIB-7b-2e", local_dir=f"{w}/medplib", ignore_patterns=["*.safetensors"])
-        snapshot_download("openai/clip-vit-large-patch14-336", local_dir=f"{w}/clip-vit-large-patch14-336",
+        snapshot_download("Huangxs/MedPLIB-7b-2e", revision=HF_REVISIONS["Huangxs/MedPLIB-7b-2e"], local_dir=f"{w}/medplib", ignore_patterns=["*.safetensors"])
+        snapshot_download("openai/clip-vit-large-patch14-336", revision=HF_REVISIONS["openai/clip-vit-large-patch14-336"], local_dir=f"{w}/clip-vit-large-patch14-336",
                           ignore_patterns=["*.msgpack", "*.h5", "*.safetensors"])
         # Third-party HF mirror of SAM-Med2D (official copy is on Google Drive only). Checked byte-for-byte
         # against the official file linked from github.com/OpenGVLab/SAM-Med2D on 2026-11-01.
-        ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", local_dir=f"{w}/sam-med2d")
+        ckpt = hf_hub_download("schengal1/SAM-Med2D_model", "sam-med2d_b.pth", revision=HF_REVISIONS["schengal1/SAM-Med2D_model"], local_dir=f"{w}/sam-med2d")
         h = hashlib.sha256()
         with open(ckpt, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 24), b""):

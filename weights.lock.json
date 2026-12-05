@@ -1,0 +1,235 @@
+{
+  "_comment": "Exact weights used for every run in results/. Read from the Hugging Face download metadata on the Modal volume 'image-or-instruction' (2026-12-05). sha256 is given for LFS files (the large weight files); small text files list their git blob sha1. Verify with: python scripts/verify_weights.py <weights_dir>",
+  "models": {
+    "unibiomed": {
+      "repo": "Luffy503/UniBiomed",
+      "revision": "5ec17d5524d8c60ee9d351595a9fddae014c2f0d",
+      "files": {
+        ".gitattributes": {
+          "size": 1519,
+          "git_sha1": "a6344aac8c09253b3b630fb776ae94478aa0275b"
+        },
+        "README.md": {
+          "size": 2625,
+          "git_sha1": "e44b548138ec0c6cb0bf2c2d926ddd9ebbd5785a"
+        },
+        "added_tokens.json": {
+          "size": 881,
+          "git_sha1": "163b2e0d475c0ba67044e8c2ce161674b6fce1c2"
+        },
+        "config.json": {
+          "size": 5273,
+          "git_sha1": "3b2d66d74b6e36dd6ccafb8fed8e1d7dace898dd"
+        },
+        "configuration_intern_vit.py": {
+          "size": 5548,
+          "git_sha1": "7e630c456eb9cf350e55bf850c3ff72f445a7e17"
+        },
+        "configuration_internlm2.py": {
+          "size": 7005,
+          "git_sha1": "282b13b1e2066ecc074ecae87b35a19d251f0ed7"
+        },
+        "configuration_phi3.py": {
+          "size": 10396,
+          "git_sha1": "c657051097ebd7655786d74f8ed75635bfc844c4"
+        },
+        "configuration_sa2va_chat.py": {
+          "size": 4351,
+          "git_sha1": "95ad34ed8c18481d86962119496bf88e43e0e08e"
+        },
+        "flash_attention.py": {
+          "size": 3459,
+          "git_sha1": "7cda9bfadd290da35bdd04cccd51725e2d419c2f"
+        },
+        "generation_config.json": {
+          "size": 69,
+          "git_sha1": "a40e10974785e77ceadf47f5128f10300df8b846"
+        },
+        "merges.txt": {
+          "size": 1671853,
+          "git_sha1": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+        },
+        "model.safetensors": {
+          "size": 4046848176,
+          "sha256": "d8c223b029de16a5f8e100873faa33b919a3bfaa48d666111f5a6035ee38d364"
+        },
+        "modeling_intern_vit.py": {
+          "size": 14906,
+          "git_sha1": "6d3e8d7260d7e7abfa5bf78fdf15cee9ebce8cff"
+        },
+        "modeling_internlm2.py": {
+          "size": 61686,
+          "git_sha1": "569513dffad6a2bce63c26d7463f90fbcc289b2c"
+        },
+        "modeling_phi3.py": {
+          "size": 74421,
+          "git_sha1": "8bb5dc0450c0435262f5d32afa0533ad4161d92d"
+        },
+        "modeling_sa2va_chat.py": {
+          "size": 38666,
+          "git_sha1": "80f54eeb41d9b44e34a544faf001ffc282a2c21f"
+        },
+        "sam2.py": {
+          "size": 176938,
+          "git_sha1": "826864ff9a84c8277e598979cc12260f0cd74aa1"
+        },
+        "special_tokens_map.json": {
+          "size": 744,
+          "git_sha1": "74ea6ef5bd52e11d45791fbab7cca3dc984942fa"
+        },
+        "templates.py": {
+          "size": 6956,
+          "git_sha1": "322f91927c007d8c5fc26ffaefebedff20316e2c"
+        },
+        "tokenization_internlm2.py": {
+          "size": 8791,
+          "git_sha1": "1be581da37ef678de65f2737493fc0ed7160446e"
+        },
+        "tokenization_internlm2_fast.py": {
+          "size": 7788,
+          "git_sha1": "aa0fccbd0f1d029d79e19821f2edcb01b594537c"
+        },
+        "tokenizer.json": {
+          "size": 7034225,
+          "git_sha1": "9dcae9579d240579371b0f7b2cfab344cb18d63b"
+        },
+        "tokenizer_config.json": {
+          "size": 9907,
+          "git_sha1": "28ad5fef95e6c08927ec10510f6b290ad0c0ccf2"
+        },
+        "vocab.json": {
+          "size": 2776833,
+          "git_sha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+        }
+      }
+    },
+    "medsam3": {
+      "repo": "ChongCong/Medical-SAM3",
+      "revision": "6ea30a225c29e685f00d526cf064303041567181",
+      "files": {
+        "checkpoint_2D.pt": {
+          "size": 10018775172,
+          "sha256": "f7fb9f207d587e95bcb23fb9324979db583045b71488278940c0d170bf1516fd"
+        }
+      }
+    },
+    "medplib": {
+      "repo": "Huangxs/MedPLIB-7b-2e",
+      "revision": "4720f90b5b38e18cf869c4d62815e5388bbc4e8d",
+      "files": {
+        ".gitattributes": {
+          "size": 1519,
+          "git_sha1": "a6344aac8c09253b3b630fb776ae94478aa0275b"
+        },
+        "README.md": {
+          "size": 31,
+          "git_sha1": "7b95401dc46245ac339fc25059d4a56d90b4cde5"
+        },
+        "added_tokens.json": {
+          "size": 5743,
+          "git_sha1": "408f3df9b6f2dd1a5b9b0cd53b6d6f810cba32ed"
+        },
+        "config.json": {
+          "size": 2532,
+          "git_sha1": "72ebe0b8974648400056b6228ebac58a7b21fe2b"
+        },
+        "generation_config.json": {
+          "size": 2872,
+          "git_sha1": "093641b10d28b1acec0676d74537919d3c591516"
+        },
+        "pytorch_model-00001-of-00003.bin": {
+          "size": 9943486854,
+          "sha256": "e3865a0352d0ed4d667646eb0ff29359ba5343fde07645eecb376b0ae83028fe"
+        },
+        "pytorch_model-00002-of-00003.bin": {
+          "size": 9972740949,
+          "sha256": "5a0eac6b452d657403ad66a63e17982b3e8df68b8bbd0d1a7a71fbdb9d51dad8"
+        },
+        "pytorch_model-00003-of-00003.bin": {
+          "size": 4037193869,
+          "sha256": "cd94268378f7279c89c347edce411173f926b614fc4b1890bf4899763b0769f6"
+        },
+        "pytorch_model.bin.index.json": {
+          "size": 136464,
+          "git_sha1": "d9576e49789c1d37fb8b8f0c46e208e0c39dbec5"
+        },
+        "special_tokens_map.json": {
+          "size": 438,
+          "git_sha1": "14761dcf1466dc232bd41de9c21d4c617b15755e"
+        },
+        "tokenizer.model": {
+          "size": 499723,
+          "sha256": "9e556afd44213b6bd1be2b850ebbbd98f5481437a8021afaf58ee7fb1818d347"
+        },
+        "tokenizer_config.json": {
+          "size": 748,
+          "git_sha1": "cad776f7e44269f064b8ec18de3b5fdb2881a914"
+        }
+      }
+    },
+    "clip-vit-large-patch14-336": {
+      "repo": "openai/clip-vit-large-patch14-336",
+      "revision": "ce19dc912ca5cd21c8a653c79e251e808ccabcd1",
+      "files": {
+        ".gitattributes": {
+          "size": 1217,
+          "git_sha1": "64f23e0770da589d2949e1c24149405f5eda3d68"
+        },
+        "README.md": {
+          "size": 1045,
+          "git_sha1": "119dfc21c8e97d46a9be63cc69039ea5ef40d387"
+        },
+        "config.json": {
+          "size": 4757,
+          "git_sha1": "e9c5a5dc325b017eda0b6e802f79283a1f68bf27"
+        },
+        "merges.txt": {
+          "size": 524657,
+          "git_sha1": "bbfec752c9a675946c6dce106def6f35c882dcc2"
+        },
+        "preprocessor_config.json": {
+          "size": 316,
+          "git_sha1": "a4604d0a1564fa0c45a6ff087bada5066a6335ea"
+        },
+        "pytorch_model.bin": {
+          "size": 1711974081,
+          "sha256": "c6032c2e0caae3dc2d4fba35535fa6307dbb49df59c7e182b1bc4b3329b81801"
+        },
+        "special_tokens_map.json": {
+          "size": 389,
+          "git_sha1": "9bfb42aa97dcd61e89f279ccaee988bccb4fabae"
+        },
+        "tokenizer.json": {
+          "size": 2224041,
+          "git_sha1": "564c0ebd5ce29c4ee4864004aee693deadd3128c"
+        },
+        "tokenizer_config.json": {
+          "size": 844,
+          "git_sha1": "24feaf785502565f990d348aafa501c254710ed8"
+        },
+        "vocab.json": {
+          "size": 862328,
+          "git_sha1": "182766ce89b439768edadda342519f33802f5364"
+        }
+      }
+    },
+    "sam-med2d": {
+      "repo": "schengal1/SAM-Med2D_model",
+      "revision": "e15be0cb74c1051bba8b53e717425d39bae65673",
+      "files": {
+        "sam-med2d_b.pth": {
+          "size": 2561829701,
+          "sha256": "921d8c130cc4bcc4b7220c064e60f207f15ad59f17ab36de340e41c67a490d18"
+        }
+      }
+    },
+    "medsam": {
+      "source": "https://zenodo.org/records/10689643/files/medsam_vit_b.pth",
+      "files": {
+        "medsam_vit_b.pth": {
+          "md5": "3bb6db55bd0c9ca30b61248bca72f8d6"
+        }
+      }
+    }
+  }
+}
