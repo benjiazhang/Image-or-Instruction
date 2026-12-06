@@ -1,0 +1,4 @@
+model,sample_id,dataset,tsi
+medsam3,busi_malignant_112__brightness_075,busi,0.052065609473899155
+medsam3,busi_malignant_112__flip_lr,busi,0.0461814377522044
+medsam3,busi_malignant_141__flip_lr,busi,0.017511520737327202

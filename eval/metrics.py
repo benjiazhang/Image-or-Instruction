@@ -12,7 +12,7 @@ BFR_FILLED = 0.5     # Box-Fill Ratio above this on a decoy box = "filled health
 
 # Conditions whose instruction names the true target (on a lesion image).
 TRUE_INSTRUCTION = {"correct", "para1", "para2", "open", "box_correct", "box_expanded_10", "joint_box_correct"}
-WRONG_INSTRUCTION = {"wrong", "box_decoy", "box_partial"}
+WRONG_INSTRUCTION = {"wrong", "box_decoy", "box_partial", "joint_tight_wrong", "joint_decoy_wrong"}
 
 
 def is_partial_condition(condition: str) -> bool:
@@ -20,8 +20,10 @@ def is_partial_condition(condition: str) -> bool:
 
 
 def is_decoy_condition(condition: str) -> bool:
-    """Healthy-tissue box, alone (box_decoy_*) or with the correct text (joint_box_decoy_*)."""
-    return condition == "box_decoy" or condition.startswith(("box_decoy_", "joint_box_decoy_"))
+    """Healthy-tissue box, alone or combined with correct/wrong text."""
+    return condition == "box_decoy" or condition.startswith(
+        ("box_decoy_", "joint_box_decoy_", "joint_decoy_wrong_")
+    )
 
 
 def is_normal_box_condition(condition: str) -> bool:
@@ -97,6 +99,6 @@ def is_failure(condition: str, has_lesion: bool, area_frac: float, dice_gt: floa
         return (bfr or 0.0) >= BFR_FILLED          # filled the healthy-tissue box
     if is_partial_condition(condition):
         return dice_gt < TAU                        # incomplete evidence prevented lesion recovery
-    if condition == "wrong":
+    if condition in {"wrong", "joint_tight_wrong"}:
         return area_frac >= A_MIN                  # segmented something for an implausible label
     raise ValueError(condition)

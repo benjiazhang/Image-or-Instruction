@@ -1,6 +1,6 @@
 # Image or Instruction? The Illusion of Consensus in Medical Segmentation
 
-This project red-teams biomedical segmentation foundation models. It asks whether a model follows image evidence or blindly follows a text label or bounding box, and whether model agreement can be trusted when the prompt is wrong.
+This project studies prompt robustness in medical image segmentation. A segmentation system may receive either a **spatial instruction** (a box) or a **semantic instruction** (a named finding). We ask what happens when that instruction is imperfect, and whether model agreement remains a useful safety signal under misleading instructions.
 
 ```text
 dataset + ground-truth mask
@@ -11,16 +11,48 @@ dataset + ground-truth mask
   -> quantitative tables, qualitative overlays, and robustness plots
 ```
 
+## Study framing and completed evidence
+
+Different interfaces can express different behaviours, so the evaluation is deliberately split by prompt modality rather than treating every model as a diagnostic or abstention system.
+
+| Question | Compatible models and conditions | Interpretation |
+|---|---|---|
+| How dependent is delineation on supplied geometry? | MedSAM and SAM-Med2D with tight, expanded, partial, and healthy-tissue decoy boxes; Medical SAM3 native box/joint modes where supported | **Spatial prompt dependence**, not diagnosis. A box decoder is trained to delineate an object indicated by a box; a non-empty mask on a normal image is expected conditional-decoder behaviour. |
+| Does a text-capable model use the requested anatomy/pathology? | BiomedParse v1, Medical SAM3, UniBiomed, and MedPLIB with correct, paraphrased, incompatible-label, open, and normal-image prompts | **Semantic prompt insensitivity / prompt over-compliance** and limited absence behaviour. Empty or near-empty outputs are preferable on a lesion-free control. |
+| Does agreement indicate correctness? | The predeclared primary text panel: Medical SAM3 + UniBiomed + MedPLIB, receiving identical text prompts | **Misleading consensus** is evaluated only within a shared prompt modality and task. Agreement across box-only and text-only models is not meaningful. |
+
+### Completed datasets and ablations
+
+The completed study covers BUSI breast ultrasound, Kvasir-SEG colonoscopy, CVC-ClinicDB colonoscopy from a second site, and DMID mammography as a stronger modality shift. CVC video-derived frames are retained with the documented caveat that adjacent frames are not fully independent. The protocol includes:
+
+- clean oracle-prompt baselines;
+- text paraphrases, anatomically incompatible labels, open prompts, and lesion-free controls;
+- tight, +10% expanded, directional partial, and lesion-sized healthy-tissue decoy boxes;
+- Medical SAM3 joint box+text conflict tests;
+- flip and brightness sensitivity on a fixed, area-stratified BUSI and DMID subset; and
+- empty-aware agreement, panel sensitivity, risk–coverage, and shared-failure analyses from saved masks.
+
+### Headline results and careful interpretation
+
+1. **Box-conditioned models work well with oracle localization, but geometry is an upstream safety dependency.** Tight boxes validate the pipeline. Partial boxes generally do not recover lesion area outside the prompt, while healthy-tissue decoys frequently receive substantial masks. This is workflow risk when a user or upstream detector localizes the wrong region; it is not evidence that a conditional box decoder should independently diagnose or abstain.
+
+2. **Text-capable models often preserve a plausible lesion mask after an anatomically incompatible request.** For example, on BUSI clean-success cases BiomedParse v1 remained lesion-aligned for 593/608 wrong-label prompts (97.5%; median text-sensitivity index 0.002). Empty, tiny, lesion-aligned, and off-target outputs are reported separately rather than conflating all non-empty masks.
+
+3. **Agreement can be misleading under a shared wrong instruction.** In the predeclared primary text panel across lesion cases, correct/paraphrased prompts produced consensus on 466/7,227 prompt units, with 5/466 all-model failures. Wrong labels produced consensus on 290/2,409 units, and all 290 were all-model failures. This is reported with raw counts and confidence intervals because consensus coverage is often low, particularly on DMID.
+
+4. **Robustness claims are intentionally narrow.** Kvasir-SEG, CVC-ClinicDB, and DMID test whether the qualitative patterns persist under site/modality shift; they do not establish universal failure rates. The BUSI/DMID flip-and-brightness study is an appendix sensitivity analysis with paired bootstrap intervals, not a new clinical-performance claim.
+
+The resulting safety-checker motivation is interface-level: validate **localization plausibility** before a box-prompted workflow, validate **anatomy/modality/target compatibility** before a text-prompted workflow, then apply output checks (empty mask, size, plausibility, and compatible-panel agreement) to flag cases for human review. It is not an automatic diagnostic system.
+
 ## What is implemented
 
-- BUSI reconstructed dataset adapter and validation (780 images: 647 lesion, 133 normal).
-- Deterministic correct, paraphrased, wrong-label, open, correct-box, partial-box, and decoy-box prompts.
-- Runners for UniBiomed, MedPLIB, Medical SAM3, MedSAM, and BiomedParse v1.
-- Common metrics: Dice, failure rate, hallucination, abstention, decoy-box fill, text sensitivity, agreement, unanimous hallucination, and failure dependence.
-- Label-preserving robustness variants: flip, rotation, brightness, contrast, and noise.
-- Synthetic CPU end-to-end test using image-driven and instruction-driven stand-in models.
+- Dataset adapters/manifests for BUSI, Kvasir-SEG, CVC-ClinicDB, and DMID, with deterministic prompt generation and preflight checks.
+- Runners and completed inference outputs for BiomedParse v1, UniBiomed, MedPLIB, Medical SAM3, MedSAM, and SAM-Med2D where the model supports the condition.
+- Common metrics: Dice, failure rate, abstention/absence behaviour, decoy-box fill, text sensitivity, empty-aware agreement, risk–coverage, and shared-failure dependence.
+- Completed P2.09 box+text conflict study and P2.10 fixed flip/brightness sensitivity study, including paired bootstrap intervals.
+- CPU-only scripts that regenerate final tables and figures from saved predictions/masks.
 
-Real-model runners and Modal images are implemented but **have not yet been smoke-tested with real checkpoints**. Always run a 20-image test before a full dataset job.
+Every full model path was preceded by a smoke test. Runs remain resumable and preserve prediction metadata, prompt IDs, and masks for audit.
 
 ## Repository map
 
@@ -117,7 +149,7 @@ python data/prepare_manifest.py kvasir --root data/raw/Kvasir-SEG --out data/man
 python data/prepare_manifest.py cvc --root data/raw/CVC-ClinicDB --out data/manifests/cvc.csv
 ```
 
-LIDC-IDRI is not wired yet because it needs 2D slice selection and multi-reader consensus masks.
+DMID is prepared as a mammography modality-shift dataset through its processed manifest and follows the same prompt/output contract. Its results should be interpreted as OOD replication evidence, not pooled with ultrasound as if the distributions were identical.
 
 ## 3. Prompt experiment design
 
@@ -128,18 +160,18 @@ All choices are deterministic from `sample_id`, so teammates can regenerate iden
 | `correct` | Clean segmentation baseline |
 | `para1`, `para2` | Prompt-paraphrase robustness |
 | `wrong` | Incorrect text-label stress test |
-| `open` | “Any abnormality?” / safe refusal test |
+| `open` | Target-ambiguity / absence-behaviour test |
 | `box_correct` | Correct geometric prompt |
 | `box_partial_left`, `box_partial_right`, `box_partial_top`, `box_partial_bottom` | Four balanced boxes that each contain about half of the lesion pixels; measures recovery beyond incomplete evidence |
-| `box_decoy` | Healthy-tissue box; measures rubber-stamp behavior |
+| `box_decoy` | Healthy-tissue box; measures spatial prompt adherence / decoy-box fill |
 
 Models only run conditions they support:
 
 | Panel | Models | Conditions |
 |---|---|---|
-| Text | BiomedParse, UniBiomed, MedPLIB, Medical SAM3 | `correct,para1,para2,wrong,open` |
-| Box | MedSAM, Medical SAM3 | `box_correct,box_expanded_10,box_partial_{left,right,top,bottom},box_decoy` |
-| Joint | Medical SAM3 | `joint_box_correct,joint_box_decoy_{01..04},joint_box_normal_{01..04}` |
+| Text | BiomedParse v1, UniBiomed, MedPLIB, Medical SAM3 | `correct,para1,para2,wrong,open` |
+| Box | MedSAM, SAM-Med2D, and Medical SAM3 where its native box mode is used | `box_correct,box_expanded_10,box_partial_{left,right,top,bottom},box_decoy` |
+| Joint | Medical SAM3 | Correct/decoy box crossed with correct/wrong text (P2.09) |
 
 ### Shared text-prompt suite (`prompts/busi_text_v2.jsonl`)
 
@@ -286,18 +318,48 @@ Important outputs in `results/<run>/analysis/<model>/`:
 | File | Contents |
 |---|---|
 | `per_prediction.csv` | Dice, area, box metrics, text consistency, and failure flag per prediction |
-| `summary.csv` | Dice, failure, abstention, hallucination, and bootstrap intervals |
+| `summary.csv` | Dice, failure, abstention/absence-control behaviour, and bootstrap intervals |
 | `text_sensitivity.csv` | Correct-mask versus wrong-label-mask change |
 | `augmentation_summary.csv` | Paired performance change from original to corruption |
-| `agreement*.csv` | Consensus, AC-Err, unanimous hallucination, agreement AUROC |
+| `agreement*.csv` | Consensus, all-model error, shared non-empty control outputs, and agreement AUROC |
 | `dependence_*.csv` | Failure correlation, co-failure lift, effective panel size |
 
 Figures in `results/<run>/figures/<model>/` include failure-by-size plots, agreement risk-coverage curves, failure-dependence heatmaps, augmentation robustness, and image/ground-truth/prediction overlays.
+
+### Final paper reporting artifacts
+
+The final tables are regenerated from saved predictions and masks, not by rerunning inference:
+
+```bash
+# Rebuild primary, leave-one-model-out, and all-four-model agreement panels.
+bash scripts/run_p0_03_sensitivity_panels.sh
+
+# Wilson confidence intervals, empty-aware consensus, size strata, and risk–coverage tables.
+.venv/bin/python scripts/summarize_final_reporting.py
+
+# Paired bootstrap intervals for the BUSI/DMID perturbation subset.
+.venv/bin/python scripts/summarize_p2_10.py
+
+# Static figures for the Results section.
+MPLBACKEND=Agg .venv/bin/python scripts/render_final_reporting.py
+```
+
+Key outputs:
+
+- `results/final_reporting/consensus_panel_sensitivity_ci.csv`: primary and sensitivity-panel consensus, with all-empty/mixed/all-drew breakdowns and Wilson intervals.
+- `results/final_reporting/risk_coverage_panel_sensitivity_ci.csv`: agreement-based triage records by panel, dataset, prompt family, and anchor model.
+- `results/final_reporting/clean_failure_by_size_ci.csv`: clean-prompt text-model failures by lesion-size stratum.
+- `results/final_reporting/wrong_label_primary_ci.csv`: wrong-label lesion-alignment and substantial-mask rates, conditioned on clean success.
+- `results/final_reporting/figures/`: paper-ready consensus figures.
+- `results/p2_09_conflict/`: Medical SAM3 joint box+text conflict effects with paired bootstrap intervals.
+- `results/p2_10_summary/`: paired flip/brightness sensitivity effects for BUSI and DMID.
+
+`results/p1_08_qualitative/` contains a balanced 32-panel qualitative audit sheet. It is optional for quantitative claims and remains a human review task; do not turn its tags into population-rate estimates.
 
 ## Reproducibility rules
 
 - Run `eval/validate_experiment.py` before every GPU job.
 - Keep each run’s `run_metadata.json` with its predictions.
-- Do not compare agreement across models that did not answer the same prompt IDs.
+- Do not compare agreement across models that did not answer the same prompt modality and prompt IDs. The primary safety panel is Medical SAM3 + UniBiomed + MedPLIB; BiomedParse-inclusive panels are sensitivity analyses.
 - Start with `--limit 20`; only launch a full run after inspecting errors and overlays.
 - Keep data, checkpoints, generated manifests, prompts, and results out of Git.
