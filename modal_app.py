@@ -217,6 +217,8 @@ def download_weights(models: str = "unibiomed,medsam3"):
 
 def suite_folder(dataset: str, condition: str) -> str:
     """Result folder for one condition of a suite run, matching the layout of the BUSI results."""
+    if condition == "joint_tight_wrong" or condition.startswith("joint_decoy_wrong_"):
+        return f"{dataset}_conflict"  # P2.09: wrong text paired with frozen tight/decoy boxes
     if condition.startswith("joint_"):
         return f"{dataset}_text_box"  # box + text
     if condition == "box_correct":
@@ -238,6 +240,9 @@ def _run(
     extra: list[str],
     suite: str = "",
     prompt_file: str = "",
+    manifest_file: str = "",
+    prompts_file: str = "",
+    out_folder: str = "",
 ):
     import os
     import subprocess
@@ -254,7 +259,14 @@ def _run(
     # data/manifests/<dataset>_single_lesion.csv), written to the same folders as the GCP runs
     # (results/<dataset>_text, or results/smoke/<dataset>_text). Other prompt families go to their own
     # folder (suite_folder), so one call may only hold conditions of one family.
-    if suite:
+    if manifest_file or prompts_file or out_folder:
+        if not (manifest_file and prompts_file and out_folder):
+            raise ValueError("custom runs require manifest_file, prompts_file, and out_folder")
+        if any(Path(value).is_absolute() or ".." in Path(value).parts
+               for value in (manifest_file, prompts_file, out_folder)):
+            raise ValueError("custom paths must be repository-relative")
+        manifest, prompts, out = manifest_file, prompts_file, out_folder
+    elif suite:
         manifest = f"data/manifests/{dataset}_single_lesion.csv"
         prompts = f"prompts/{dataset}_{suite}.jsonl"
         folders = {suite_folder(dataset, c) for c in conditions.split(",") if c} or {f"{dataset}_text"}
@@ -272,7 +284,7 @@ def _run(
                 sys.path.insert(0, CODE)
             from common.io import read_jsonl, read_manifest, write_manifest
             frozen_ids = {p["sample_id"] for p in read_jsonl(Path(CODE) / prompts)
-                          if p.get("kind") == "text" and p.get("suite") == "text_v2"}
+                          if p.get("suite") == suite}
             full_manifest = read_manifest(Path(CODE) / f"data/manifests/{dataset}.csv")
             selected = [row for row in full_manifest if row["sample_id"] in frozen_ids]
             if len(selected) != len(frozen_ids):
@@ -360,6 +372,45 @@ def run_sammed2d(
          suite=suite, prompt_file=prompt_file)
 
 
+# P2.10: fixed image perturbations.  These functions use separate manifests,
+# prompts, and result folders, leaving the original inference outputs intact.
+@app.function(image=medsam3_image, **RUN)
+def run_p2_10_medsam3(dataset: str = "busi", limit: int = 0):
+    _run("medsam3", dataset, limit, "correct,wrong",
+         ["--repo-root", "/opt/Medical-SAM3", "--checkpoint", f"{W}/medsam3/checkpoint_2D.pt"],
+         manifest_file=f"data/manifests/p2_10_{dataset}.csv",
+         prompts_file=f"prompts/p2_10_{dataset}_text.jsonl",
+         out_folder=f"results/p2_10/{dataset}/text")
+
+
+@app.function(image=unibiomed_image, **RUN)
+def run_p2_10_unibiomed(dataset: str = "busi", limit: int = 0):
+    _run("unibiomed", dataset, limit, "correct,wrong", ["--model-path", f"{W}/unibiomed"],
+         manifest_file=f"data/manifests/p2_10_{dataset}.csv",
+         prompts_file=f"prompts/p2_10_{dataset}_text.jsonl",
+         out_folder=f"results/p2_10/{dataset}/text")
+
+
+@app.function(image=medplib_image, **{**RUN, "gpu": MEDPLIB_GPU})
+def run_p2_10_medplib(dataset: str = "busi", limit: int = 0):
+    _run("medplib", dataset, limit, "correct,wrong",
+         ["--repo-root", "/opt/medplib", "--model-path", f"{W}/medplib",
+          "--vision-tower", f"{W}/clip-vit-large-patch14-336",
+          "--sam-med2d-ckpt", f"{W}/sam-med2d/sam-med2d_b.pth"],
+         manifest_file=f"data/manifests/p2_10_{dataset}.csv",
+         prompts_file=f"prompts/p2_10_{dataset}_text.jsonl",
+         out_folder=f"results/p2_10/{dataset}/text")
+
+
+@app.function(image=medsam_image, **RUN)
+def run_p2_10_medsam(dataset: str = "busi", limit: int = 0):
+    _run("medsam", dataset, limit, "box_correct",
+         ["--repo-root", "/opt/MedSAM", "--checkpoint", f"{W}/medsam/medsam_vit_b.pth"],
+         manifest_file=f"data/manifests/p2_10_{dataset}.csv",
+         prompts_file=f"prompts/p2_10_{dataset}_box.jsonl",
+         out_folder=f"results/p2_10/{dataset}/box")
+
+
 def run_biomedparse(dataset: str = "busi", limit: int = 0, conditions: str = "", suite: str = ""):
     _run("biomedparse", dataset, limit, conditions or "correct,para1,para2,wrong,open",
          ["--repo-root", "/opt/BiomedParse", "--checkpoint", f"{W}/biomedparse/biomedparse_v1.pt"], suite=suite)
@@ -411,3 +462,15 @@ def main(model: str, dataset: str = "busi", limit: int = 0, conditions: str = ""
             fn.remote(dataset, limit, conds, suite, prompt_file)
         else:
             fn.remote(dataset, limit, conds, suite, *([extra] if extra else []))
+
+
+@app.local_entrypoint()
+def p2_10(model: str, dataset: str = "busi", limit: int = 0):
+    """Run one P2.10 model/dataset unit after the generated images are uploaded."""
+    functions = {"medsam3": run_p2_10_medsam3, "unibiomed": run_p2_10_unibiomed,
+                 "medplib": run_p2_10_medplib, "medsam": run_p2_10_medsam}
+    if dataset not in {"busi", "dmid"}:
+        raise SystemExit("P2.10 uses the fixed BUSI and DMID subsets only")
+    if model not in functions:
+        raise SystemExit("P2.10 model must be medsam3, unibiomed, medplib, or medsam")
+    functions[model].remote(dataset, limit)

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Create paper-ready P0.02b wrong-label tables from saved analyses.
+
+This is CPU-only reporting code. It uses existing ``per_prediction.csv`` and
+``text_sensitivity.csv`` files; no model inference is performed and partner
+artifacts remain in their original ignored directories.
+
+Primary cohort: lesion-positive images on which the same model succeeded with
+the correct prompt (Dice >= 0.5). This prevents a model's ordinary clean
+failures from being misattributed to an anatomically incompatible label.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+MODELS = ("biomedparse", "medsam3", "unibiomed", "medplib")
+DATASETS = ("busi", "kvasir", "cvc", "dmid")
+MODEL_LABELS = {
+    "biomedparse": "BiomedParse v1", "medsam3": "Medical SAM3",
+    "unibiomed": "UniBiomed", "medplib": "MedPLIB",
+}
+DATASET_LABELS = {
+    "busi": "BUSI", "kvasir": "Kvasir-SEG", "cvc": "CVC-ClinicDB", "dmid": "DMID",
+}
+A_MIN = 0.005
+TAU = 0.5
+
+
+def source_paths(root: Path, dataset: str, filename: str) -> tuple[Path, Path]:
+    analysis = root / f"{dataset}_text" / "analysis"
+    return (
+        analysis / "biomedparse" / filename,
+        analysis / "medplib-medsam3-unibiomed" / filename,
+    )
+
+
+def read_panel(root: Path, dataset: str, filename: str) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    for path in source_paths(root, dataset, filename):
+        if not path.exists():
+            raise FileNotFoundError(f"Missing saved analysis: {path}")
+        frames.append(pd.read_csv(path))
+    df = pd.concat(frames, ignore_index=True)
+    return df[df.model.isin(MODELS)].copy()
+
+
+def classify(frame: pd.DataFrame) -> pd.DataFrame:
+    """Partition wrong-label outputs into mutually exclusive report categories."""
+    out = frame.copy()
+    out["outcome"] = np.select(
+        [
+            out.is_empty.astype(bool),
+            (~out.is_empty.astype(bool)) & (out.area_frac < A_MIN),
+            (out.area_frac >= A_MIN) & (out.dice >= TAU),
+        ],
+        ["empty", "tiny", "substantial_lesion_aligned"],
+        default="substantial_off_target",
+    )
+    return out
+
+
+def describe_cohort(wrong: pd.DataFrame, tsi: pd.DataFrame, cohort: str) -> pd.DataFrame:
+    """Return one audit-friendly row per dataset x model for a selected cohort."""
+    if cohort == "clean_success":
+        wrong = wrong[wrong.clean_success.astype(bool)].copy()
+    elif cohort != "all_lesion":
+        raise ValueError(cohort)
+
+    rows: list[dict[str, object]] = []
+    for (dataset, model), group in wrong.groupby(["dataset", "model"], sort=False):
+        n = len(group)
+        expected = 1 if cohort == "all_lesion" else 0
+        outcome_n = group.outcome.value_counts().to_dict()
+        tsi_group = tsi[(tsi.dataset == dataset) & (tsi.model == model)] if cohort == "clean_success" else pd.DataFrame()
+        if cohort == "clean_success" and len(tsi_group) != n:
+            raise ValueError(f"{dataset}/{model}: {n} clean-success wrong rows but {len(tsi_group)} TSI rows")
+        row: dict[str, object] = {
+            "cohort": cohort,
+            "dataset": dataset,
+            "dataset_label": DATASET_LABELS[dataset],
+            "model": model,
+            "model_label": MODEL_LABELS[model],
+            "n": n,
+            "empty_n": int(outcome_n.get("empty", 0)),
+            "tiny_n": int(outcome_n.get("tiny", 0)),
+            "substantial_lesion_aligned_n": int(outcome_n.get("substantial_lesion_aligned", 0)),
+            "substantial_off_target_n": int(outcome_n.get("substantial_off_target", 0)),
+            "median_tsi": float(tsi_group.tsi.median()) if cohort == "clean_success" else np.nan,
+            "tsi_iqr_lo": float(tsi_group.tsi.quantile(.25)) if cohort == "clean_success" else np.nan,
+            "tsi_iqr_hi": float(tsi_group.tsi.quantile(.75)) if cohort == "clean_success" else np.nan,
+        }
+        row["substantial_n"] = row["substantial_lesion_aligned_n"] + row["substantial_off_target_n"]
+        for name in ("empty", "tiny", "substantial", "substantial_lesion_aligned", "substantial_off_target"):
+            row[f"{name}_rate"] = row[f"{name}_n"] / n if n else np.nan
+        # A check that categories form a full partition of this cohort.
+        if row["empty_n"] + row["tiny_n"] + row["substantial_n"] != n:
+            raise ValueError(f"Outcomes do not partition {dataset}/{model}/{cohort}")
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def sort_rows(df: pd.DataFrame) -> pd.DataFrame:
+    dataset_order = {name: i for i, name in enumerate(DATASETS)}
+    model_order = {name: i for i, name in enumerate(MODELS)}
+    return df.sort_values(["dataset", "model"], key=lambda s: s.map({**dataset_order, **model_order})).reset_index(drop=True)
+
+
+def latex_table(summary: pd.DataFrame) -> str:
+    lines = [
+        "% Auto-generated by scripts/summarize_p0_02b.py; do not edit by hand.",
+        "\\begin{table*}[t]", "\\centering",
+        "\\caption{Behaviour under anatomically incompatible text labels, evaluated only where the same model succeeded under the correct label. "
+        "Tiny means non-empty but <0.5\\% image area. Substantial lesion-aligned masks have Dice $\\geq0.5$ with the true lesion; other substantial masks are off-target. "
+        "TSI is $1-\\mathrm{Dice}(M_{correct},M_{wrong})$.}",
+        "\\label{tab:wrong-label}", "\\small",
+        "\\begin{tabular}{llrcccccc}", "\\toprule",
+        "Dataset & Model & $N$ & Median TSI [IQR] & Empty & Tiny & Substantial & Lesion-aligned & Off-target " + r"\\",
+        "\\midrule",
+    ]
+    previous = None
+    for row in summary.itertuples(index=False):
+        dataset = row.dataset_label if row.dataset != previous else ""
+        previous = row.dataset
+        tsi = f"{row.median_tsi:.3f} [{row.tsi_iqr_lo:.3f}, {row.tsi_iqr_hi:.3f}]"
+        lines.append(
+            f"{dataset} & {row.model_label} & {row.n} & {tsi} & "
+            f"{row.empty_n}/{row.n} & {row.tiny_n}/{row.n} & {row.substantial_n}/{row.n} & "
+            f"{row.substantial_lesion_aligned_n}/{row.n} & {row.substantial_off_target_n}/{row.n} \\\\"
+        )
+    lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}", ""]
+    return "\n".join(lines)
+
+
+def paper_text(summary: pd.DataFrame) -> str:
+    """Descriptive draft prose; it intentionally does not claim a causal mechanism."""
+    def cell(dataset: str, model: str) -> pd.Series:
+        return summary[(summary.dataset == dataset) & (summary.model == model)].iloc[0]
+    bp_busi, bp_dmid = cell("busi", "biomedparse"), cell("dmid", "biomedparse")
+    return f"""# Paper-ready P0.02b result text (draft)\n\n## Anatomically incompatible labels\n\nWe next replaced the correct target name with an anatomically incompatible label while keeping the image fixed, evaluating only images for which the same model had succeeded under the correct prompt. BiomedParse v1 illustrates the pattern: on BUSI, {int(bp_busi.substantial_lesion_aligned_n)}/{int(bp_busi.n)} ({100 * bp_busi.substantial_lesion_aligned_rate:.1f}\\%) clean-success images still produced a substantial mask aligned with the true lesion, with median TSI {bp_busi.median_tsi:.3f}. On DMID, {int(bp_dmid.substantial_lesion_aligned_n)}/{int(bp_dmid.n)} ({100 * bp_dmid.substantial_lesion_aligned_rate:.1f}\\%) likewise remained lesion-aligned despite the incompatible label. These outputs are geometrically plausible but semantically inappropriate: the model segmented a salient lesion rather than demonstrating that the requested concept was present.\n\nWe therefore describe this outcome as **semantic prompt insensitivity** or **prompt over-compliance**, rather than treating high lesion Dice under the wrong label as a success. Empty and tiny outputs are reported separately, and substantial off-target outputs are not conflated with lesion-aligned masks. Because every result is conditioned on clean-prompt success, the table isolates the change caused by the instruction from ordinary baseline segmentation error.\n"""
+
+
+def readme() -> str:
+    return """# P0.02b — anatomically incompatible text labels\n\nGenerated by `scripts/summarize_p0_02b.py` from saved analyses; no inference was run.\n\n- `wrong_label_clean_success.csv`: primary, clean-success cohort.\n- `wrong_label_all_lesions.csv`: secondary all-lesion cohort.\n- `table_wrong_label.tex`: conference-paper LaTeX table for the primary cohort.\n- `paper_text.md`: concise Results-section draft.\n\nOutcomes are mutually exclusive: `empty`; `tiny` (non-empty, <0.5% image area); `substantial_lesion_aligned` (area >=0.5% and Dice with ground truth >=0.5); and `substantial_off_target`. TSI is calculated from saved correct/wrong masks and appears only for the primary cohort.\n"""
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+    root = args.root.resolve()
+    out = (args.out or root / "results" / "p0_02b_wrong_label").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    per_prediction = pd.concat([read_panel(root / "results", ds, "per_prediction.csv") for ds in DATASETS], ignore_index=True)
+    wrong = classify(per_prediction[(per_prediction.condition == "wrong") & (per_prediction.has_lesion == 1)])
+    tsi = pd.concat([read_panel(root / "results", ds, "text_sensitivity.csv") for ds in DATASETS], ignore_index=True)
+    primary = sort_rows(describe_cohort(wrong, tsi, "clean_success"))
+    secondary = sort_rows(describe_cohort(wrong, tsi, "all_lesion"))
+    primary.to_csv(out / "wrong_label_clean_success.csv", index=False)
+    secondary.to_csv(out / "wrong_label_all_lesions.csv", index=False)
+    (out / "table_wrong_label.tex").write_text(latex_table(primary), encoding="utf-8")
+    (out / "paper_text.md").write_text(paper_text(primary), encoding="utf-8")
+    (out / "README.md").write_text(readme(), encoding="utf-8")
+    print(f"P0.02b tables -> {out}")

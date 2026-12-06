@@ -54,6 +54,10 @@ def condition_label(condition: str) -> str:
         return partial_labels[condition]
     if condition == "joint_box_correct":
         return "Correct box + correct text"
+    if condition == "joint_tight_wrong":
+        return "Tight correct box + wrong text"
+    if condition.startswith("joint_decoy_wrong_"):
+        return f"Decoy box {int(condition.rsplit('_', 1)[-1])} + wrong text"
     if condition.startswith("joint_box_decoy_"):
         return f"Decoy box {int(condition.rsplit('_', 1)[-1])} + correct text"
     if condition.startswith("joint_box_normal_"):
@@ -163,7 +167,8 @@ def overlay_grid(row: dict, df: pd.DataFrame, models: list[str], conditions: lis
                     ))
                 if r.is_empty:
                     note = "empty"
-                elif r.has_lesion and (is_true_instruction(cond) or is_partial_condition(cond)):
+                elif r.has_lesion and (is_true_instruction(cond) or is_partial_condition(cond)
+                                       or cond == "joint_tight_wrong"):
                     note = f"Dice {r.dice:.2f}"
                     if is_partial_condition(cond) and pd.notna(r.outside_recall):
                         note += f" | outside recovery {r.outside_recall:.0%}"
@@ -226,7 +231,9 @@ def main():
                              "joint_box_correct", "joint_box_decoy_01", "joint_box_decoy_02",
                              "joint_box_decoy_03", "joint_box_decoy_04",
                              "joint_box_normal_01", "joint_box_normal_02", "joint_box_normal_03",
-                             "joint_box_normal_04"]
+                             "joint_box_normal_04", "joint_tight_wrong",
+                             "joint_decoy_wrong_01", "joint_decoy_wrong_02",
+                             "joint_decoy_wrong_03", "joint_decoy_wrong_04"]
                  if c in set(pred.condition)]
         # most informative cases first: where the panel failed most
         order = pred.groupby("sample_id").fail.mean().sort_values(ascending=False).index

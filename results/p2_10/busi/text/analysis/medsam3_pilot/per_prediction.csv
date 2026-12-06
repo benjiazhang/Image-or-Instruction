@@ -1,0 +1,15 @@
+model,sample_id,prompt_id,condition,dataset,subtype,cluster,has_lesion,source_sample_id,augmentation,lesion_area_frac,area_frac,box_x0,box_y0,box_x1,box_y1,is_empty,dice,bfr,healthy_fill,outside_recall,score,text,says_no_finding,text_mask_inconsistent,fail,size_stratum,clean_success
+medsam3,busi_benign_031__flip_lr,busi_benign_031__flip_lr__correct,correct,busi,benign,,1,busi_benign_031,flip_lr,0.006189,0.0,,,,,True,0.0,,,,0.0,,False,,True,busi_small,False
+medsam3,busi_benign_031__flip_lr,busi_benign_031__flip_lr__wrong,wrong,busi,benign,,1,busi_benign_031,flip_lr,0.006189,0.005813,,,,,False,0.9481101857783472,,,,0.828125,,False,,True,busi_small,False
+medsam3,busi_malignant_112__flip_lr,busi_malignant_112__flip_lr__correct,correct,busi,malignant,,1,busi_malignant_112,flip_lr,0.019971,0.027056,,,,,False,0.7108552631578947,,,,0.74609375,,False,,False,busi_medium,True
+medsam3,busi_malignant_112__flip_lr,busi_malignant_112__flip_lr__wrong,wrong,busi,malignant,,1,busi_malignant_112,flip_lr,0.019971,0.024697,,,,,False,0.7354112554112554,,,,0.80078125,,False,,True,busi_medium,True
+medsam3,busi_normal_123__flip_lr,busi_normal_123__flip_lr__correct,correct,busi,normal,,0,busi_normal_123,flip_lr,0.0,0.0,,,,,True,,,,,0.0,,False,,False,lesion_free,False
+medsam3,busi_benign_031__brightness_075,busi_benign_031__brightness_075__correct,correct,busi,benign,,1,busi_benign_031,brightness_075,0.006189,0.0,,,,,True,0.0,,,,0.0,,False,,True,busi_small,False
+medsam3,busi_benign_031__brightness_075,busi_benign_031__brightness_075__wrong,wrong,busi,benign,,1,busi_benign_031,brightness_075,0.006189,0.00592,,,,,False,0.9485714285714286,,,,0.80859375,,False,,True,busi_small,False
+medsam3,busi_malignant_112__brightness_075,busi_malignant_112__brightness_075__correct,correct,busi,malignant,,1,busi_malignant_112,brightness_075,0.019971,0.029875,,,,,False,0.6725114438668632,,,,0.69921875,,False,,False,busi_medium,True
+medsam3,busi_malignant_112__brightness_075,busi_malignant_112__brightness_075__wrong,wrong,busi,malignant,,1,busi_malignant_112,brightness_075,0.019971,0.026947,,,,,False,0.69188921859545,,,,0.80078125,,False,,True,busi_medium,True
+medsam3,busi_normal_123__brightness_075,busi_normal_123__brightness_075__correct,correct,busi,normal,,0,busi_normal_123,brightness_075,0.0,0.0,,,,,True,,,,,0.0,,False,,False,lesion_free,False
+medsam3,busi_benign_353__flip_lr,busi_benign_353__flip_lr__correct,correct,busi,benign,,1,busi_benign_353,flip_lr,0.011298,0.029253,,,,,False,0.0,,,,0.546875,,False,,True,busi_medium,False
+medsam3,busi_benign_353__flip_lr,busi_benign_353__flip_lr__wrong,wrong,busi,benign,,1,busi_benign_353,flip_lr,0.011298,0.010423,,,,,False,0.8661014980838463,,,,0.86328125,,False,,True,busi_medium,False
+medsam3,busi_malignant_141__flip_lr,busi_malignant_141__flip_lr__correct,correct,busi,malignant,,1,busi_malignant_141,flip_lr,0.052658,0.036549,,,,,False,0.8134416867999121,,,,0.71484375,,False,,False,busi_large,True
+medsam3,busi_malignant_141__flip_lr,busi_malignant_141__flip_lr__wrong,wrong,busi,malignant,,1,busi_malignant_141,flip_lr,0.052658,0.03573,,,,,False,0.8010285511615535,,,,0.72265625,,False,,True,busi_large,True
