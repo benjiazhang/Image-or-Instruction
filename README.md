@@ -2,6 +2,10 @@
 
 This project studies prompt robustness in medical image segmentation. A segmentation system may receive either a **spatial instruction** (a box) or a **semantic instruction** (a named finding). We ask what happens when that instruction is imperfect, and whether model agreement remains a useful safety signal under misleading instructions.
 
+> **Start here.** This README is the current repository guide. Use the
+> dataset-level `results/<run>/README.md` files and the final-reporting section
+> below for completed-study results.
+
 ```text
 dataset + ground-truth mask
   -> manifest + standardized binary masks
@@ -59,9 +63,7 @@ Every full model path was preceded by a smoke test. Runs remain resumable and pr
 ```text
 common/io.py                    shared image, CSV, and JSONL I/O
 data/prepare_manifest.py        dataset folder -> manifest + binary masks
-data/augment_manifest.py        deterministic label-preserving corruptions
 prompts/make_prompts.py         manifest -> prompt suite
-TEXT_SUITE.md                   what the text suite contains and how to add a model (GCP)
 prompts/make_text_prompts.py    shared text suite + Medical SAM3 joint box+text (busi_text_v2.jsonl, single-lesion BUSI)
 prompts/preview_boxes.py        visual QA for correct/partial/decoy boxes
 models/*_runner.py              one Runner implementation per model
@@ -206,25 +208,11 @@ python prompts/preview_boxes.py \
 
 ## 4. Robustness / augmentation experiment
 
-Create transformed images and masks first, then regenerate prompts. This ensures every transformed box is derived from the transformed lesion mask.
-
-```bash
-python data/augment_manifest.py \
-  --manifest data/manifests/busi.csv \
-  --out data/manifests/busi_aug.csv \
-  --out-dir data/processed/busi_aug \
-  --augmentations hflip,rot_m10,brightness_m0p15,noise_0p03
-
-python prompts/make_prompts.py \
-  --manifest data/manifests/busi_aug.csv \
-  --out prompts/busi_aug.jsonl
-
-python eval/validate_experiment.py \
-  --manifest data/manifests/busi_aug.csv \
-  --prompts prompts/busi_aug.jsonl
-```
-
-Analyze originals and corruptions together by passing both manifests and prompt files to `eval/analyze.py`. The result includes paired Dice and failure-rate change by augmentation.
+The completed P2.10 flip/brightness analysis is a fixed, appendix-level
+sensitivity study on BUSI and DMID. It is not part of the primary inference
+workflow or a general image-augmentation API. Regenerate its saved-output
+summary with the final-reporting commands in section 6; interpret it as paired
+robustness evidence rather than a new clinical-performance benchmark.
 
 ## 5. GPU inference
 
@@ -362,4 +350,6 @@ Key outputs:
 - Keep each run’s `run_metadata.json` with its predictions.
 - Do not compare agreement across models that did not answer the same prompt modality and prompt IDs. The primary safety panel is Medical SAM3 + UniBiomed + MedPLIB; BiomedParse-inclusive panels are sensitivity analyses.
 - Start with `--limit 20`; only launch a full run after inspecting errors and overlays.
-- Keep data, checkpoints, generated manifests, prompts, and results out of Git.
+- Keep raw data, checkpoints, raw predictions, masks, logs, and local caches out
+  of Git. Frozen manifests/prompt specifications and compact report-ready tables
+  or figures may be versioned when they are part of the documented protocol.
